@@ -158,3 +158,6 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 .langs { margin: 8px 0; }
 .login .langs { max-width: 340px; margin: 0 auto 18px; }
 .langs button { font-size: 14px; }
+/* Einladen: Links sehen aus wie Knöpfe, Link gut lesbar */
+a.btn { text-align: center; text-decoration: none; color: var(--text); }
+.invite { font-size: 14px; word-break: break-all; color: var(--muted); margin: 10px 0; }

@@ -722,7 +722,8 @@ function teamHtml() {
   // Monatsabschluss: als Nächstes der Monat nach dem letzten Abschluss (anfangs der Vormonat), nie der laufende
   const lk = lockMs(), cur = range('monat', Date.now()).from, next = range('monat', lk || cur - 1);
   return `<h1>${t('Team')}</h1>
-    <div class="list">${rows || `<p class="muted item">${t('Noch niemand da. Teile den Einladungslink unten.')}</p>`}</div>
+    <div class="list">${rows || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
+    <button class="btn primary" onclick="inviteSheet()">＋ ${t('Mitarbeiter einladen')}</button>
     ${todayLoc.length ? `<h2>${t('Heute auf der Karte')}</h2><div id="daymap" class="daymap" aria-label="${t('Karte mit allen Stempeln des Teams von heute')}"></div>` : ''}
     ${changesHtml()}
     <h2>${t('Abrechnung')}</h2>
@@ -734,7 +735,7 @@ function teamHtml() {
     </div>
     <h2>${t('Einladen')}</h2>
     <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">${t('Teile den Link per WhatsApp. Wer ihn öffnet, hat den Code schon eingetragen.')}</p>
-      <div class="row2"><button class="btn" onclick="shareCode()">${t('Link teilen')}</button><button class="btn" onclick="rotateCode()">${t('Neuer Code')}</button></div></div>
+      <div class="row2"><button class="btn" onclick="inviteSheet()">${t('Link teilen')}</button><button class="btn" onclick="rotateCode()">${t('Neuer Code')}</button></div></div>
     <h2>${t('Stempelorte')}</h2>
     ${places ? `<div class="list">${places}</div>` : `<p class="muted">${t('Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.')}</p>`}
     <button class="btn" onclick="placeSheet()">${t('Stempelort hinzufügen')}</button>`;
@@ -780,11 +781,24 @@ async function removeMember() {
   if (!confirm(t('{n} aus der Firma entfernen? Die gestempelten Zeiten bleiben gespeichert.', { n: other.name }))) return;
   try { await db.doc(`firms/${firm.id}/members/${other.uid}`).delete(); closeMember(); } catch (e) { fail(e); }
 }
-async function shareCode() {
-  // Einladung in der Sprache des Chefs; der Link öffnet die App in der Sprache des Handys
-  const text = t('Zeiterfassung {f}: Tipp auf den Link, melde dich an und tritt bei. {u}', { f: firm.name, u: `${location.origin + location.pathname}?code=${firm.code}` });
-  try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(text); toast(t('Einladung kopiert')); } catch { prompt(t('Einladung kopieren:'), text); }
+// Einladung in der Sprache des Chefs; der Link öffnet die App in der Sprache des Handys
+const inviteLink = () => `${location.origin + location.pathname}?code=${firm.code}`;
+const inviteText = () => t('Zeiterfassung {f}: Tipp auf den Link, melde dich an und tritt bei. {u}', { f: firm.name, u: inviteLink() });
+function inviteSheet() {
+  const txt = encodeURIComponent(inviteText());
+  openSheet(`<h2>${t('Mitarbeiter einladen')}</h2>
+    <p class="muted small">${t('Wer den Link öffnet, hat den Code {c} schon eingetragen.', { c: esc(firm.code) })}</p>
+    <div class="box invite">${esc(inviteLink())}</div>
+    ${navigator.share ? `<button class="btn primary" onclick="shareInvite()">${t('Teilen …')}</button>` : ''}
+    <a class="btn" href="https://wa.me/?text=${txt}" target="_blank" rel="noopener">WhatsApp</a>
+    <a class="btn" href="mailto:?subject=${encodeURIComponent(t('Einladung zur Zeiterfassung'))}&amp;body=${txt}">${t('E-Mail')}</a>
+    <button class="btn" onclick="copyInvite()">${t('Link kopieren')}</button>`);
+}
+async function shareInvite() {
+  try { await navigator.share({ text: inviteText() }); } catch (e) { if (e.name !== 'AbortError') copyInvite(); }
+}
+async function copyInvite() {
+  try { await navigator.clipboard.writeText(inviteText()); toast(t('Link kopiert')); } catch { prompt(t('Einladung kopieren:'), inviteText()); }
 }
 async function rotateCode() {
   if (!confirm(t('Neuen Code erzeugen? Der alte Code funktioniert dann nicht mehr. Wer schon drin ist, bleibt drin.'))) return;
@@ -825,7 +839,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 function kontoHtml() {
   return `<h1>${t('Konto')}</h1>
     <h2>${t('Profil')}</h2>
