@@ -279,19 +279,24 @@ function stempelnHtml() {
   const btns = state === 'aus'
     ? `<button class="big go" onclick="stamp('start')">Start</button>`
     : `<div class="row2">${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">Weiter</button>` : `<button class="big pause" onclick="stamp('pause')">Pause</button>`}<button class="big stop" onclick="stamp('ende')">Feierabend</button></div>`;
-  return `<div class="muted small">${esc(firm.name)}</div>
+  // Uhr und Knöpfe unten im Daumenbereich, Liste darüber
+  return `<div class="stempeln">
+    <div class="muted small">${esc(firm.name)}</div>
     <h1>Hallo ${esc(myName().split(' ')[0])}</h1>
     ${shift?.stale ? `<div class="warn">Deine Zeit läuft seit ${day(shift.start)}, ${clock(shift.start)} Uhr. Feierabend vergessen? Trag ihn unter Zeiten nach.</div>` : ''}
     ${locState !== 'granted' ? `<div class="warn">Die App braucht beim Stempeln deinen Standort.${locState === 'denied' ? ' Er ist gerade blockiert. Erlaube ihn in den Einstellungen deines Handys.' : ''}<button class="btn" onclick="allowLoc()">Standort erlauben</button></div>` : ''}
-    <section class="clock ${state}">
-      <div class="state">${{ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state]}</div>
-      <div id="timer" class="timer" role="timer">${timer(shift ? shift.work : 0)}</div>
-      <div class="muted">${sub}</div>
-    </section>
-    ${btns}
-    ${places.length ? `<p class="hint center">Start und Feierabend nur vor Ort: ${places.map(p => esc(p.name)).join(', ')}</p>` : ''}
     <h2>Heute</h2>
-    ${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : '<p class="muted">Noch keine Stempel heute.</p>'}`;
+    ${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : '<p class="muted">Noch keine Stempel heute.</p>'}
+    <div class="dock">
+      <section class="clock ${state}">
+        <div class="state">${{ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state]}</div>
+        <div id="timer" class="timer" role="timer">${timer(shift ? shift.work : 0)}</div>
+        <div class="muted">${sub}</div>
+      </section>
+      ${btns}
+      ${places.length ? `<p class="hint center">Start und Feierabend nur vor Ort: ${places.map(p => esc(p.name)).join(', ')}</p>` : ''}
+    </div>
+  </div>`;
 }
 
 function stampRow(s) {
