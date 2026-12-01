@@ -1,0 +1,69 @@
+rules_version = '2';
+// Zugriffsrechte der Zeiterfassung. In der Firebase-Konsole unter Firestore → Regeln einfügen und veröffentlichen.
+// Kernpunkte: Stempel bekommen immer die Serverzeit. Jede spätere Änderung ist als "edited" markiert,
+// die Originalzeit bleibt in origAt. Löschen geht nur als Markierung (deleted), nie wirklich.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function memberPath(f) { return /databases/$(db)/documents/firms/$(f)/members/$(uid()); }
+    function firmPath(f) { return /databases/$(db)/documents/firms/$(f); }
+    function isMember(f) { return signedIn() && exists(memberPath(f)); }
+    function isChef(f) { return isMember(f) && get(memberPath(f)).data.role == 'chef'; }
+    function d() { return request.resource.data; }
+    function changed() { return d().diff(resource.data).affectedKeys(); }
+    function stampType() { return d().type in ['start', 'pause', 'weiter', 'ende']; }
+
+    match /users/{u} {
+      allow read, write: if signedIn() && uid() == u;
+    }
+
+    // Einladungscode → Firma
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && d().keys().hasOnly(['firm'])
+        && getAfter(/databases/$(db)/documents/firms/$(d().firm)/members/$(uid())).data.role == 'chef';
+      allow delete: if isChef(resource.data.firm);
+    }
+
+    match /firms/{f} {
+      allow read: if isMember(f);
+      allow create: if signedIn() && request.auth.token.email_verified == true
+        && d().createdBy == uid() && d().name is string && d().code is string && d().places is list
+        && getAfter(memberPath(f)).data.role == 'chef';
+      allow update: if isChef(f) && !changed().hasAny(['createdBy']);
+
+      match /members/{m} {
+        allow read: if signedIn() && (uid() == m || isChef(f));
+        allow create: if signedIn() && uid() == m
+          && d().keys().hasOnly(['name', 'email', 'role', 'code', 'joined']) && d().name is string
+          && (
+            // Gründer der Firma wird Chef
+            (d().role == 'chef' && !exists(firmPath(f)) && getAfter(firmPath(f)).data.createdBy == uid())
+            // alle anderen treten mit dem aktuellen Code als Mitarbeiter bei
+            || (d().role == 'team' && d().code == get(firmPath(f)).data.code)
+          );
+        allow update: if isChef(f) || (uid() == m && changed().hasOnly(['name']));
+        allow delete: if isChef(f) || uid() == m;
+      }
+
+      match /stamps/{s} {
+        allow read: if isChef(f) || (isMember(f) && resource.data.uid == uid());
+        allow create: if isMember(f) && stampType() && (
+          // normales Stempeln: eigene Person, Serverzeit, unverändert
+          (d().uid == uid() && d().at == request.time && d().edited == false
+            && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited']))
+          // Nachtragen: als nachgetragen markiert; für andere nur durch den Chef
+          || (d().manual == true && d().edited == true && d().origAt == null && d().at is timestamp
+            && d().editedBy == uid() && d().editedAt == request.time && (d().uid == uid() || isChef(f))
+            && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited', 'manual', 'origAt', 'editedBy', 'editedAt', 'note']))
+        );
+        allow update: if (isChef(f) || (isMember(f) && resource.data.uid == uid())) && stampType()
+          && changed().hasOnly(['type', 'at', 'note', 'edited', 'origAt', 'editedBy', 'editedAt', 'deleted'])
+          && d().at is timestamp && d().edited == true && d().editedBy == uid() && d().editedAt == request.time
+          && d().origAt == (resource.data.edited == true ? resource.data.origAt : resource.data.at);
+        allow delete: if false;
+      }
+    }
+  }
+}

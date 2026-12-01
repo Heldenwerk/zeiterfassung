@@ -1,0 +1,97 @@
+// Reine Rechenlogik ohne Firebase. Läuft im Browser und in test.js (node test.js).
+// Ein Stempel: { type: 'start' | 'pause' | 'weiter' | 'ende', at: ms, deleted?: true }
+
+const NAMES = { start: 'Start', pause: 'Pause', weiter: 'Weiter', ende: 'Feierabend' };
+const STALE_MS = 16 * 3600e3;   // länger offen = Feierabend vermutlich vergessen
+
+// Stempel → Schichten [{ start, end, pauses: [{ s, e }], stamps, pause, work, running, unclosed, stale }]
+function shifts(stamps, now = Date.now()) {
+  const list = stamps.filter(s => !s.deleted).sort((a, b) => a.at - b.at);
+  const out = [];
+  let cur = null;
+  const close = (t, unclosed) => {
+    const p = cur.pauses[cur.pauses.length - 1];
+    if (p && p.e == null) p.e = t;
+    cur.end = t; cur.unclosed = unclosed; out.push(cur); cur = null;
+  };
+  for (const s of list) {
+    if (s.type === 'start') {
+      if (cur) close(cur.stamps[cur.stamps.length - 1].at, true);   // neuer Start ohne Feierabend davor
+      cur = { start: s.at, end: null, pauses: [], stamps: [s], unclosed: false, running: false };
+      continue;
+    }
+    if (!cur) continue;   // Pause/Weiter/Feierabend ohne Start zählt nicht, bleibt in der Stempelliste sichtbar
+    cur.stamps.push(s);
+    const p = cur.pauses[cur.pauses.length - 1], pausing = p && p.e == null;
+    if (s.type === 'pause' && !pausing) cur.pauses.push({ s: s.at, e: null });
+    else if (s.type === 'weiter' && pausing) p.e = s.at;
+    else if (s.type === 'ende') close(s.at, false);
+  }
+  if (cur) { cur.running = true; out.push(cur); }
+  for (const sh of out) {
+    const end = sh.end ?? now;
+    sh.pause = sh.pauses.reduce((n, p) => n + Math.max(0, (p.e ?? end) - p.s), 0);   // nie negativ, auch bei schief gehender Handyuhr
+    sh.work = Math.max(0, end - sh.start - sh.pause);
+    sh.stale = sh.running && now - sh.start > STALE_MS;
+  }
+  return out;
+}
+
+// Aktueller Zustand: 'aus' | 'arbeit' | 'pause'
+function current(stamps, now = Date.now()) {
+  const sh = shifts(stamps, now), last = sh[sh.length - 1];
+  if (!last || !last.running) return { state: 'aus', shift: null };
+  const p = last.pauses[last.pauses.length - 1];
+  return { state: p && p.e == null ? 'pause' : 'arbeit', shift: last };
+}
+
+function dayStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+
+// Zeitraum 'tag' | 'woche' (Mo bis So) | 'monat', der t enthält
+function range(kind, t) {
+  const d = new Date(dayStart(t));
+  if (kind === 'woche') d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  if (kind === 'monat') d.setDate(1);
+  const e = new Date(d);
+  if (kind === 'tag') e.setDate(e.getDate() + 1);
+  else if (kind === 'woche') e.setDate(e.getDate() + 7);
+  else e.setMonth(e.getMonth() + 1);
+  return { from: d.getTime(), to: e.getTime() };
+}
+function moveRange(kind, t, n) {
+  const d = new Date(range(kind, t).from);
+  if (kind === 'tag') d.setDate(d.getDate() + n);
+  else if (kind === 'woche') d.setDate(d.getDate() + 7 * n);
+  else d.setMonth(d.getMonth() + n);
+  return d.getTime();
+}
+function kw(t) {   // ISO-Kalenderwoche
+  const d = new Date(dayStart(t));
+  d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+  const w1 = new Date(d.getFullYear(), 0, 4);
+  return 1 + Math.round(((d - w1) / 864e5 - 3 + (w1.getDay() + 6) % 7) / 7);
+}
+
+function meters(a, b) {   // Luftlinie in Metern
+  const R = 6371000, r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+// Nächster Stempelort zu loc { lat, lng, acc }. ok = im Radius; GPS-Ungenauigkeit wird bis 100 m verziehen.
+function placeCheck(loc, places) {
+  let best = null;
+  for (const p of places || []) {
+    const d = meters(loc, p);
+    if (!best || d - p.r < best.dist - best.place.r) best = { place: p, dist: Math.round(d) };
+  }
+  if (best) best.ok = best.dist <= best.place.r + Math.min(loc.acc || 0, 100);
+  return best;
+}
+
+const pad = n => String(n).padStart(2, '0');
+const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${pad(m % 60)} h`; };
+const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+
+if (typeof module !== 'undefined') module.exports = { NAMES, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, hm, timer, dist };

@@ -1,0 +1,52 @@
+// Selbsttest der Rechenlogik: node test.js
+const assert = require('assert');
+const L = require('./logic.js');
+const T = (h, m = 0, day = 1) => new Date(2026, 11, day, h, m).getTime();
+const st = (type, h, m, day, extra) => ({ type, at: T(h, m, day), ...extra });
+
+// Normaler Tag: 7:00 bis 16:00 mit 45 min Pause = 8:15 h
+let s = [st('start', 7, 0), st('pause', 12, 0), st('weiter', 12, 45), st('ende', 16, 0)];
+let sh = L.shifts(s);
+assert.strictEqual(sh.length, 1);
+assert.strictEqual(L.hm(sh[0].work), '8:15 h');
+assert.strictEqual(L.hm(sh[0].pause), '0:45 h');
+assert.strictEqual(L.current(s, T(17)).state, 'aus');
+
+// Läuft gerade, in Pause
+s = [st('start', 7, 0), st('pause', 12, 0)];
+let c = L.current(s, T(12, 30));
+assert.strictEqual(c.state, 'pause');
+assert.strictEqual(L.hm(c.shift.work), '5:00 h');
+assert.strictEqual(L.current([st('start', 7, 0)], T(8)).state, 'arbeit');
+
+// Gelöschte Stempel zählen nicht
+s = [st('start', 7, 0), st('ende', 9, 0, 1, { deleted: true }), st('ende', 15, 0)];
+assert.strictEqual(L.hm(L.shifts(s)[0].work), '8:00 h');
+
+// Feierabend vergessen: nächster Start schließt die alte Schicht als offen
+s = [st('start', 7, 0, 1), st('pause', 12, 0, 1), st('start', 7, 0, 2), st('ende', 15, 0, 2)];
+sh = L.shifts(s);
+assert.strictEqual(sh.length, 2);
+assert.strictEqual(sh[0].unclosed, true);
+assert.strictEqual(L.hm(sh[0].work), '5:00 h');
+assert.strictEqual(L.hm(sh[1].work), '8:00 h');
+assert.strictEqual(L.current([st('start', 7, 0, 1)], T(9, 0, 2)).shift.stale, true);
+
+// Zeiträume
+assert.deepStrictEqual(L.range('woche', T(10, 0, 3)), { from: new Date(2026, 10, 30).getTime(), to: T(0, 0, 7) }); // Mi 03.12. → Mo 30.11. bis Mo 07.12.
+assert.strictEqual(new Date(L.range('monat', T(10, 0, 15)).from).getDate(), 1);
+assert.strictEqual(new Date(L.moveRange('monat', T(10, 0, 31), 1)).getMonth(), 0);
+assert.strictEqual(L.kw(T(10, 0, 1)), 49);
+assert.strictEqual(L.kw(new Date(2026, 0, 1).getTime()), 1);
+
+// Stempelort: 80 m entfernt bei Radius 150 → ok; 2 km → nicht ok
+const halle = { name: 'Halle', lat: 50.8, lng: 6.1, r: 150 };
+assert.strictEqual(L.placeCheck({ lat: 50.8007, lng: 6.1, acc: 10 }, [halle]).ok, true);
+const far = L.placeCheck({ lat: 50.818, lng: 6.1, acc: 10 }, [halle]);
+assert.strictEqual(far.ok, false);
+assert.ok(far.dist > 1900 && far.dist < 2100);
+assert.strictEqual(L.placeCheck({ lat: 50.8, lng: 6.1 }, []), null);
+// schlechtes GPS (± 1 km) wird höchstens bis 100 m verziehen
+assert.strictEqual(L.placeCheck({ lat: 50.803, lng: 6.1, acc: 1000 }, [halle]).ok, false);
+
+console.log('Alle Tests grün');
