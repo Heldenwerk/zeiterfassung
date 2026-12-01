@@ -1,15 +1,20 @@
 'use strict';
-// Oberfläche + Firebase. Rechenlogik steckt in logic.js, Zugriffsrechte in firestore.rules.
+// Oberfläche + Firebase. Rechenlogik steckt in logic.js, Übersetzungen in i18n.js, Zugriffsrechte in firestore.rules.
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('zeit-' + k); localStorage.setItem('zeit-' + k, v); } catch { return null; } };
 const TS = () => firebase.firestore.FieldValue.serverTimestamp();
 const fromMs = ms => firebase.firestore.Timestamp.fromMillis(ms);
-const day = t => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-const dateTime = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const day = t => new Date(t).toLocaleDateString(loc(), { weekday: 'short', day: '2-digit', month: '2-digit' });
+const dateTime = t => new Date(t).toLocaleString(loc(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const localInput = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const mapUrl = l => `https://maps.google.com/?q=${l.lat},${l.lng}`;
+// Anzeige in der gewählten Sprache (logic.js rechnet und benennt auf Deutsch)
+const nm = k => t(NAMES[k]);
+const ab = k => t(ABS[k]);
+const hmL = ms => hm(ms).replace(/ h$/, ' ' + t('h'));
+const absSummaryL = ad => Object.keys(ABS).map(k => [k, ad.filter(d => d.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${ab(k)} ${daysL(n)}`).join(' · ');
 
 let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], teamStamps = [], other = null, absences = [], changes = [];
 let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs = [], locState = 'granted';
@@ -18,8 +23,9 @@ let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs 
 // iOS ignoriert user-scalable=no, darum Zwei-Finger-Zoom der Seite hier abfangen (die Karte zoomt über eigene Touch-Events weiter)
 document.addEventListener('gesturestart', e => e.preventDefault());
 function boot() {
+  applyLang();
   const cfg = window.FIREBASE_CONFIG;
-  if (!cfg) { $('#app').innerHTML = '<div class="login"><h1>Zeiterfassung</h1><p class="muted">Firebase ist noch nicht verbunden. Die Zugangsdaten gehören in firebase-config.js.</p></div>'; return; }
+  if (!cfg) { $('#app').innerHTML = `<div class="login"><h1>${t('Zeiterfassung')}</h1><p class="muted">Firebase ist noch nicht verbunden. Die Zugangsdaten gehören in firebase-config.js.</p></div>`; return; }
   // Einladungslink …/?code=ABC123: Code merken (überlebt die Anmeldung), Adresse wieder sauber machen
   const inv = new URLSearchParams(location.search).get('code');
   if (inv) { ls('invite', inv.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)); history.replaceState(null, '', location.pathname); }
@@ -38,6 +44,19 @@ function stop() {
   $('.tabs').hidden = true;
 }
 
+// ---------- Sprache ----------
+// Menüleiste und <html lang> an die Sprache anpassen
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('.tabs button').forEach(b => { b.lastChild.textContent = t(b.dataset.label); });
+  $('.tabs').setAttribute('aria-label', t('Hauptmenü'));
+}
+function setLang(l) {
+  LANG = l; ls('lang', l); applyLang();
+  firm ? render() : me ? loadFirms() : renderLogin(renderLogin.mode);
+}
+const langPicker = () => `<div class="seg langs" role="group" aria-label="${t('Sprache')}">${Object.keys(LANGS).map(k => `<button class="${LANG === k ? 'on' : ''}" aria-pressed="${LANG === k}" onclick="setLang('${k}')">${LANGS[k]}</button>`).join('')}</div>`;
+
 // ---------- Anmeldung ----------
 const AUTH_MSG = {
   'auth/invalid-email': 'Die E-Mail-Adresse stimmt nicht.',
@@ -49,29 +68,31 @@ const AUTH_MSG = {
 };
 function authError(e) {
   if (!e || ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
-  const msg = AUTH_MSG[e.code] || 'Anmeldung fehlgeschlagen: ' + (e.message || e);
+  const msg = AUTH_MSG[e.code] ? t(AUTH_MSG[e.code]) : t('Anmeldung fehlgeschlagen: {m}', { m: e.message || e });
   if ($('#lerr')) $('#lerr').textContent = msg; else toast(msg, true);
 }
 
 function renderLogin(mode = 'login') {
+  renderLogin.mode = mode;
   const neu = mode === 'neu';
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('#app').innerHTML = `<div class="login">
+    ${langPicker()}
     <img src="icon-192.png" alt="" width="72" height="72" class="logo">
-    <h1>Zeiterfassung</h1>
+    <h1>${t('Zeiterfassung')}</h1>
     <p class="muted">Heldenwerker · Gymstar</p>
-    ${ls('invite') ? '<p class="warn">Du wurdest eingeladen. Melde dich an oder leg ein Konto an, danach trittst du der Firma mit einem Tipp bei.</p>' : ''}
-    <button class="btn google" onclick="oauth('google')">Mit Google anmelden</button>
-    ${window.APPLE_LOGIN ? `<button class="btn apple" onclick="oauth('apple')">Mit Apple anmelden</button>` : ''}
-    <div class="or">oder mit E-Mail</div>
-    ${neu ? '<input id="lname" placeholder="Vor- und Nachname" autocomplete="name">' : ''}
-    <input id="lmail" type="email" placeholder="E-Mail" autocomplete="email">
-    <input id="lpass" type="password" placeholder="Passwort" autocomplete="${neu ? 'new-password' : 'current-password'}">
+    ${ls('invite') ? `<p class="warn">${t('Du wurdest eingeladen. Melde dich an oder leg ein Konto an, danach trittst du der Firma mit einem Tipp bei.')}</p>` : ''}
+    <button class="btn google" onclick="oauth('google')">${t('Mit Google anmelden')}</button>
+    ${window.APPLE_LOGIN ? `<button class="btn apple" onclick="oauth('apple')">${t('Mit Apple anmelden')}</button>` : ''}
+    <div class="or">${t('oder mit E-Mail')}</div>
+    ${neu ? `<input id="lname" placeholder="${t('Vor- und Nachname')}" autocomplete="name">` : ''}
+    <input id="lmail" type="email" placeholder="${t('E-Mail')}" autocomplete="email">
+    <input id="lpass" type="password" placeholder="${t('Passwort')}" autocomplete="${neu ? 'new-password' : 'current-password'}">
     <p id="lerr" class="err" role="alert"></p>
-    <button class="btn primary" onclick="${neu ? 'signup()' : 'login()'}">${neu ? 'Konto anlegen' : 'Anmelden'}</button>
-    <button class="link" onclick="renderLogin('${neu ? 'login' : 'neu'}')">${neu ? 'Ich habe schon ein Konto' : 'Neu hier? Konto anlegen'}</button>
-    ${neu ? '' : '<button class="link" onclick="resetPw()">Passwort vergessen</button>'}
-    ${standalone ? '' : '<p class="hint">Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.</p>'}
+    <button class="btn primary" onclick="${neu ? 'signup()' : 'login()'}">${neu ? t('Konto anlegen') : t('Anmelden')}</button>
+    <button class="link" onclick="renderLogin('${neu ? 'login' : 'neu'}')">${neu ? t('Ich habe schon ein Konto') : t('Neu hier? Konto anlegen')}</button>
+    ${neu ? '' : `<button class="link" onclick="resetPw()">${t('Passwort vergessen')}</button>`}
+    ${standalone ? '' : `<p class="hint">${t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.')}</p>`}
   </div>`;
 }
 async function oauth(kind) {
@@ -87,7 +108,7 @@ const loginVals = () => ({ mail: $('#lmail').value.trim(), pass: $('#lpass').val
 function login() { const l = loginVals(); auth.signInWithEmailAndPassword(l.mail, l.pass).catch(authError); }
 async function signup() {
   const name = $('#lname').value.trim(), l = loginVals();
-  if (!name) return authError({ message: 'Bitte deinen Namen eintragen.' });
+  if (!name) return authError({ message: t('Bitte deinen Namen eintragen.') });
   try {
     const r = await auth.createUserWithEmailAndPassword(l.mail, l.pass);
     await r.user.updateProfile({ displayName: name });
@@ -96,15 +117,15 @@ async function signup() {
 }
 function resetPw() {
   const mail = $('#lmail').value.trim();
-  if (!mail) return authError({ message: 'Trag oben deine E-Mail ein, dann schicken wir dir einen Link.' });
-  auth.sendPasswordResetEmail(mail).then(() => { $('#lerr').textContent = ''; toast('Link zum Zurücksetzen ist unterwegs an ' + mail); }).catch(authError);
+  if (!mail) return authError({ message: t('Trag oben deine E-Mail ein, dann schicken wir dir einen Link.') });
+  auth.sendPasswordResetEmail(mail).then(() => { $('#lerr').textContent = ''; toast(t('Link zum Zurücksetzen ist unterwegs an {m}', { m: mail })); }).catch(authError);
 }
-function logout() { if (confirm('Abmelden?')) auth.signOut(); }
-const myName = () => firm?.me?.name || me.displayName || (me.email || '').split('@')[0] || 'Ohne Namen';
+function logout() { if (confirm(t('Abmelden?'))) auth.signOut(); }
+const myName = () => firm?.me?.name || me.displayName || (me.email || '').split('@')[0] || t('Ohne Namen');
 
 // ---------- Firma laden / beitreten / anlegen ----------
 async function loadFirms(pick) {
-  $('#app').innerHTML = '<div class="login muted">Lädt …</div>';
+  $('#app').innerHTML = `<div class="login muted">${t('Lädt …')}</div>`;
   try {
     const u = await db.doc('users/' + me.uid).get();
     if (!u.exists) await db.doc('users/' + me.uid).set({ name: myName() }, { merge: true });
@@ -118,7 +139,7 @@ async function loadFirms(pick) {
   } catch (e) { return fail(e); }
   const inv = ls('invite');
   if (inv) ls('invite', '');
-  if (!firms.length) { $('#app').innerHTML = `<div class="login">${joinForm(true, inv)}</div>`; return; }
+  if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; return; }
   useFirm(pick || ls('firm') || firms[0].id);
   if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
 }
@@ -155,37 +176,37 @@ function toAbs(d) {
 // Monatsabschluss: alles vor lockedUntil ist gesperrt (firestore.rules erzwingt das)
 const lockMs = () => firm?.lockedUntil?.toMillis?.() || 0;
 const locked = t => t < lockMs();
-const monthName = t => new Date(t).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+const monthName = ms => new Date(ms).toLocaleDateString(loc(), { month: 'long', year: 'numeric' });
 const LOCKED_MSG = 'Dieser Monat ist abgeschlossen. Ändern geht erst, wenn der Chef ihn unter Team wieder öffnet.';
 
 function joinForm(first, code = '') {
-  return `<h1>Firma beitreten</h1>
-    <p class="muted">${code ? 'Der Code aus deiner Einladung ist schon eingetragen.' : 'Den Code bekommst du von deinem Chef.'}</p>
-    <input id="jcode" class="codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CODE" aria-label="Firmen-Code" value="${esc(code)}">
-    <button class="btn primary" onclick="join()">Beitreten</button>
+  return `<h1>${t('Firma beitreten')}</h1>
+    <p class="muted">${code ? t('Der Code aus deiner Einladung ist schon eingetragen.') : t('Den Code bekommst du von deinem Chef.')}</p>
+    <input id="jcode" class="codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CODE" aria-label="${t('Firmen-Code')}" value="${esc(code)}">
+    <button class="btn primary" onclick="join()">${t('Beitreten')}</button>
     <p id="jerr" class="err" role="alert"></p>
-    <details><summary>Ich bin Chef und lege eine Firma an</summary>
-      <input id="fname" placeholder="Firmenname, z. B. Heldenwerker GmbH" aria-label="Firmenname">
-      <button class="btn" onclick="createFirm()">Firma anlegen</button>
+    <details><summary>${t('Ich bin Chef und lege eine Firma an')}</summary>
+      <input id="fname" placeholder="${t('Firmenname, z. B. Heldenwerker GmbH')}" aria-label="${t('Firmenname')}">
+      <button class="btn" onclick="createFirm()">${t('Firma anlegen')}</button>
     </details>
-    ${first ? '<button class="link" onclick="auth.signOut()">Abmelden</button>' : ''}`;
+    ${first ? `<button class="link" onclick="auth.signOut()">${t('Abmelden')}</button>` : ''}`;
 }
 const jerr = m => { $('#jerr').textContent = m; };
 
 async function join() {
   const code = $('#jcode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (code.length !== 6) return jerr('Der Code hat 6 Zeichen.');
+  if (code.length !== 6) return jerr(t('Der Code hat 6 Zeichen.'));
   try {
     const c = await db.doc('codes/' + code).get();
-    if (!c.exists) return jerr('Diesen Code gibt es nicht. Frag deinen Chef nach dem aktuellen Code.');
+    if (!c.exists) return jerr(t('Diesen Code gibt es nicht. Frag deinen Chef nach dem aktuellen Code.'));
     const f = c.data().firm;
-    if (firms.some(x => x.id === f)) return jerr('Du bist schon in dieser Firma.');
+    if (firms.some(x => x.id === f)) return jerr(t('Du bist schon in dieser Firma.'));
     const b = db.batch();
     b.set(db.doc(`firms/${f}/members/${me.uid}`), { name: me.displayName || myName(), email: me.email || '', role: 'team', code, joined: TS() });
     b.set(db.doc('users/' + me.uid), { firms: firebase.firestore.FieldValue.arrayUnion(f) }, { merge: true });
     await b.commit();
     loadFirms(f);
-  } catch (e) { jerr(e.code === 'permission-denied' ? 'Der Code ist nicht mehr gültig.' : e.message); }
+  } catch (e) { jerr(e.code === 'permission-denied' ? t('Der Code ist nicht mehr gültig.') : e.message); }
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -198,11 +219,11 @@ async function freeCode() {
 
 async function createFirm() {
   const name = $('#fname').value.trim();
-  if (!name) return jerr('Bitte einen Firmennamen eintragen.');
+  if (!name) return jerr(t('Bitte einen Firmennamen eintragen.'));
   try {
     if (!me.emailVerified) {
       await me.reload(); await me.getIdToken(true);
-      if (!auth.currentUser.emailVerified) { auth.currentUser.sendEmailVerification().catch(() => {}); return jerr('Bitte bestätige zuerst deine E-Mail. Wir haben dir einen Link geschickt.'); }
+      if (!auth.currentUser.emailVerified) { auth.currentUser.sendEmailVerification().catch(() => {}); return jerr(t('Bitte bestätige zuerst deine E-Mail. Wir haben dir einen Link geschickt.')); }
     }
     const ref = db.collection('firms').doc(), code = await freeCode(), b = db.batch();
     b.set(ref, { name, code, places: [], createdBy: me.uid });
@@ -216,10 +237,10 @@ async function createFirm() {
 }
 
 // ---------- Rahmen ----------
-function setTab(t) {
-  if (other && t !== 'team') closeMember(true);
-  if (t === 'zeiten' && tab !== 'zeiten') view = { kind: 'tag', t: Date.now() };
-  tab = t; render(); $('#app').scrollTop = 0;
+function setTab(tb) {
+  if (other && tb !== 'team') closeMember(true);
+  if (tb === 'zeiten' && tab !== 'zeiten') view = { kind: 'tag', t: Date.now() };
+  tab = tb; render(); $('#app').scrollTop = 0;
 }
 function render() {
   if (!firm) return;
@@ -233,17 +254,17 @@ function render() {
   if ($('#daymap')) drawDayMap(dayMap);
 }
 
+const privacyText = () => `<p>${t('Wenn du stempelst, speichert die App <b>die Uhrzeit</b> und <b>deinen Standort</b>, nur in genau diesem Moment. Eine Ortung im Hintergrund gibt es nicht.')}</p>
+      <p>${t('Zweck: Nachweis deiner Arbeitszeit und des Arbeitsorts.')}</p>
+      <p>${t('Sehen können das du und die Chefs von {f}. Gespeichert wird bei Google Firebase in Frankfurt.', { f: esc(firm.name) })}</p>
+      <p class="muted small">${t('Urlaub und Krankheit, die du einträgst, sehen ebenfalls nur du und die Chefs.')}</p>`;
 function privacyHtml() {
   return `<div class="login privacy">
-    <h1>Kurz zum Datenschutz</h1>
-    <div class="box">
-      <p>Wenn du stempelst, speichert die App <b>die Uhrzeit</b> und <b>deinen Standort</b>, nur in genau diesem Moment. Eine Ortung im Hintergrund gibt es nicht.</p>
-      <p>Zweck: Nachweis deiner Arbeitszeit und des Arbeitsorts.</p>
-      <p>Sehen können das du und die Chefs von ${esc(firm.name)}. Gespeichert wird bei Google Firebase in Frankfurt.</p>
-      <p class="muted small">Urlaub und Krankheit, die du einträgst, sehen ebenfalls nur du und die Chefs.</p>
-    </div>
-    <button class="btn primary" onclick="acceptPrivacy()">Verstanden</button>
-    <button class="link" onclick="logout()">Abmelden</button>
+    ${langPicker()}
+    <h1>${t('Kurz zum Datenschutz')}</h1>
+    <div class="box">${privacyText()}</div>
+    <button class="btn primary" onclick="acceptPrivacy()">${t('Verstanden')}</button>
+    <button class="link" onclick="logout()">${t('Abmelden')}</button>
   </div>`;
 }
 async function acceptPrivacy() {
@@ -262,7 +283,7 @@ const loadLeaflet = () => leaflet ||= new Promise((ok, no) => {
 });
 // groups aus mapGroups; path = Stempel in zeitlicher Folge verbinden (nur bei einer Person sinnvoll)
 // Stempel mit who (Vorname) bekommen den Namen ins Etikett, ab 4 Stempeln an einem Ort nur die Anzahl
-const pinText = g => g.items.length > 3 ? `${g.items.length} Stempel` : g.items.map(s => (s.who ? s.who + ' ' : '') + clock(s.at)).join(' · ');
+const pinText = g => g.items.length > 3 ? t('{n} Stempel', { n: g.items.length }) : g.items.map(s => (s.who ? s.who + ' ' : '') + clock(s.at)).join(' · ');
 async function drawDayMap({ groups, path: withPath }) {
   try { await loadLeaflet(); } catch { $('#daymap')?.remove(); return; }
   const el = $('#daymap');
@@ -276,7 +297,7 @@ async function drawDayMap({ groups, path: withPath }) {
   const path = groups.flatMap(g => g.items.map(s => ({ s, p: [g.lat, g.lng] }))).sort((a, b) => a.s.at - b.s.at).map(x => x.p);
   if (withPath && ll.length > 1) L.polyline(path, { color: '#0a84ff', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(map);
   groups.forEach((g, i) => L.marker(ll[i], { icon: L.divIcon({ className: 'pin', iconSize: [0, 0], html: `<span class="${g.items[0].type}">${esc(pinText(g))}</span>` }) })
-    .bindPopup(g.items.map(s => `<b>${clock(s.at)}</b> ${s.who ? esc(s.who) + ' · ' : ''}${NAMES[s.type]}${s.place ? ' · ' + esc(s.place) : ''}`).join('<br>') + `<br><a href="${mapUrl(g)}" target="_blank" rel="noopener">In Google Maps öffnen</a>`).addTo(map));
+    .bindPopup(g.items.map(s => `<b>${clock(s.at)}</b> ${s.who ? esc(s.who) + ' · ' : ''}${nm(s.type)}${s.place ? ' · ' + esc(s.place) : ''}`).join('<br>') + `<br><a href="${mapUrl(g)}" target="_blank" rel="noopener">${t('In Google Maps öffnen')}</a>`).addTo(map));
   map.fitBounds(ll, { padding: [40, 40], maxZoom: 16 });
 }
 function tick() {
@@ -285,23 +306,23 @@ function tick() {
   const { shift } = current(stamps);
   el.textContent = timer(shift ? shift.work : 0);
 }
-function openSheet(html) { $('#sheet .card').innerHTML = html + '<button class="link" onclick="closeSheet()">Abbrechen</button>'; $('#sheet').hidden = false; }
+function openSheet(html) { $('#sheet .card').innerHTML = html + `<button class="link" onclick="closeSheet()">${t('Abbrechen')}</button>`; $('#sheet').hidden = false; }
 function closeSheet() { $('#sheet').hidden = true; }
 // action = { label, fn }: Knopf im Hinweis, der Hinweis bleibt dann 10 s stehen
 function toast(msg, bad, action) {
-  const t = $('#toast');
-  t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  const el = $('#toast');
+  el.textContent = msg; el.className = 'show' + (bad ? ' bad' : '');
   if (action) {
     const b = document.createElement('button');
     b.className = 'undo'; b.textContent = action.label;
-    b.onclick = () => { t.className = ''; clearTimeout(toast.h); action.fn(); };
+    b.onclick = () => { el.className = ''; clearTimeout(toast.h); action.fn(); };
     const bar = document.createElement('span');   // läuft in 10 s von rechts nach links ab
     bar.className = 'bar';
-    t.append(b, bar);
+    el.append(b, bar);
   }
-  clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, action ? 10000 : bad ? 6000 : 3500);
+  clearTimeout(toast.h); toast.h = setTimeout(() => { el.className = ''; }, action ? 10000 : bad ? 6000 : 3500);
 }
-function fail(e) { console.error(e); toast(e.code === 'permission-denied' ? 'Dafür fehlt dir die Berechtigung.' : (e.message || String(e)), true); }
+function fail(e) { console.error(e); toast(e.code === 'permission-denied' ? t('Dafür fehlt dir die Berechtigung.') : (e.message || String(e)), true); }
 
 // ---------- Standort ----------
 // Wartet bis zu 8 s auf ein Signal ≤ 50 m und nimmt sonst das beste bis dahin. Ungenaues GPS (> 100 m) meldet sich einmal mit einem Hinweis.
@@ -313,55 +334,55 @@ const locate = () => new Promise((ok, no) => {
     const l = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
     if (!best || l.acc < best.acc) best = l;
     if (best.acc <= 50 || late) return fin(ok, best);
-    if (best.acc > 100 && !told) { told = true; toast(`GPS noch ungenau (± ${best.acc} m), warte kurz …`); }
+    if (best.acc > 100 && !told) { told = true; toast(t('GPS noch ungenau (± {a} m), warte kurz …', { a: best.acc })); }
   }, e => { if (!best) fin(no, e); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   const t1 = setTimeout(() => { late = true; if (best) fin(ok, best); }, 8000);
   const t2 = setTimeout(() => fin(best ? ok : no, best || { code: 3 }), 16000);
 });
 const locErr = e => e.code === 1
-  ? 'Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.'
-  : 'Standort nicht gefunden. Geh kurz ins Freie oder versuch es gleich nochmal.';
+  ? t('Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.')
+  : t('Standort nicht gefunden. Geh kurz ins Freie oder versuch es gleich nochmal.');
 async function checkLocPermission() {
   try { const p = await navigator.permissions.query({ name: 'geolocation' }); locState = p.state; p.onchange = () => { locState = p.state; render(); }; }
   catch { locState = ls('locok') ? 'granted' : 'prompt'; }
   render();
 }
 async function allowLoc() {
-  try { await locate(); ls('locok', '1'); locState = 'granted'; toast('Standort ist erlaubt'); }
+  try { await locate(); ls('locok', '1'); locState = 'granted'; toast(t('Standort ist erlaubt')); }
   catch (e) { locState = 'denied'; toast(locErr(e), true); }
   render();
 }
 async function testLoc() {
-  toast('Suche Standort …');
+  toast(t('Suche Standort …'));
   try {
-    const loc = await locate(), chk = placeCheck(loc, firm.places);
-    toast(`Standort gefunden (± ${loc.acc} m)` + (chk ? `. ${chk.place.name}: ${dist(chk.dist)} entfernt, ${chk.ok ? 'Stempeln möglich' : 'zu weit weg'}` : ''), chk && !chk.ok);
+    const l = await locate(), chk = placeCheck(l, firm.places);
+    toast(t('Standort gefunden (± {a} m)', { a: l.acc }) + (chk ? '. ' + t(chk.ok ? '{p}: {d} entfernt, Stempeln möglich' : '{p}: {d} entfernt, zu weit weg', { p: chk.place.name, d: dist(chk.dist) }) : ''), chk && !chk.ok);
   } catch (e) { toast(locErr(e), true); }
 }
 
 // ---------- Stempeln ----------
 async function stamp(type) {
   if (busy) return;
-  if (!navigator.onLine) return toast('Keine Internetverbindung. Stempeln geht nur online, damit die Uhrzeit stimmt.', true);
+  if (!navigator.onLine) return toast(t('Keine Internetverbindung. Stempeln geht nur online, damit die Uhrzeit stimmt.'), true);
   busy = true; document.querySelectorAll('.big').forEach(b => { b.disabled = true; });
   try {
     // Start und Feierabend nur mit Standort, damit der Chef den Ort immer sieht; Stempelorte prüfen nur, wenn welche eingetragen sind
     const places = firm.places || [], strict = type === 'start' || type === 'ende';
-    let loc = null;
-    try { loc = await locate(); } catch (e) { if (strict) throw new Error(locErr(e)); }
-    const chk = loc && placeCheck(loc, places);
-    if (strict && chk && !chk.ok) throw new Error(`Du bist ${dist(chk.dist)} von ${chk.place.name} entfernt. ${NAMES[type]} geht nur vor Ort.` + (loc.acc > 100 ? ' Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.' : ''));
+    let l = null;
+    try { l = await locate(); } catch (e) { if (strict) throw new Error(locErr(e)); }
+    const chk = l && placeCheck(l, places);
+    if (strict && chk && !chk.ok) throw new Error(t('Du bist {d} von {p} entfernt. {s} geht nur vor Ort.', { d: dist(chk.dist), p: chk.place.name, s: nm(type) }) + (l.acc > 100 ? ' ' + t('Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.') : ''));
     // at = Serverzeit, damit niemand die Handyuhr verstellen kann (firestore.rules prüft das)
-    const ref = await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
+    const ref = await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc: l, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
     if (navigator.vibrate) navigator.vibrate(30);
-    toast({ start: 'Eingestempelt. Gute Schicht!', pause: 'Pause gestartet', weiter: 'Weiter geht’s', ende: 'Feierabend gestempelt. Schönen Feierabend!' }[type], false, { label: 'Rückgängig', fn: () => undoStamp(ref.id) });
+    toast(t({ start: 'Eingestempelt. Gute Schicht!', pause: 'Pause gestartet', weiter: 'Weiter geht’s', ende: 'Feierabend gestempelt. Schönen Feierabend!' }[type]), false, { label: t('Rückgängig'), fn: () => undoStamp(ref.id) });
   } catch (e) { toast(e.message, true); }
   finally { busy = false; render(); }
 }
 // Vertippt: Die Regeln erlauben echtes Löschen nur 30 s lang und nur für den eigenen, unveränderten Stempel
 async function undoStamp(id) {
-  try { await db.doc(`firms/${firm.id}/stamps/${id}`).delete(); toast('Stempel zurückgenommen'); }
-  catch (e) { toast(e.code === 'permission-denied' ? 'Zu spät zum Zurücknehmen. Ändere den Stempel unter Zeiten.' : (e.message || String(e)), true); }
+  try { await db.doc(`firms/${firm.id}/stamps/${id}`).delete(); toast(t('Stempel zurückgenommen')); }
+  catch (e) { toast(e.code === 'permission-denied' ? t('Zu spät zum Zurücknehmen. Ändere den Stempel unter Zeiten.') : (e.message || String(e)), true); }
 }
 
 function stempelnHtml() {
@@ -371,27 +392,27 @@ function stempelnHtml() {
   const wk = range('woche', Date.now()), week = shifts(stamps).filter(s => s.start >= wk.from && s.start < wk.to).reduce((n, s) => n + s.work, 0);
   const places = firm.places || [];
   const pause = shift && shift.pauses[shift.pauses.length - 1];
-  const sub = state === 'pause' ? 'Pause seit ' + clock(pause.s) : state === 'arbeit' ? 'seit ' + clock(shift.start) + ' Uhr' : 'Heute gearbeitet: ' + hm(worked);
+  const sub = state === 'pause' ? t('Pause seit {c}', { c: clock(pause.s) }) : state === 'arbeit' ? t('seit {c} Uhr', { c: clock(shift.start) }) : t('Heute gearbeitet: {h}', { h: hmL(worked) });
   const btns = state === 'aus'
-    ? `<button class="big go" onclick="stamp('start')">Start</button>`
-    : `<div class="row2"><button class="big stop" onclick="stamp('ende')">Feierabend</button>${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">Weiter</button>` : `<button class="big pause" onclick="stamp('pause')">Pause</button>`}</div>`;
+    ? `<button class="big go" onclick="stamp('start')">${nm('start')}</button>`
+    : `<div class="row2"><button class="big stop" onclick="stamp('ende')">${nm('ende')}</button>${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">${nm('weiter')}</button>` : `<button class="big pause" onclick="stamp('pause')">${nm('pause')}</button>`}</div>`;
   // Uhr und Knöpfe unten im Daumenbereich, Liste darüber
   return `<div class="stempeln">
     <div class="muted small">${esc(firm.name)}</div>
-    <h1>Hallo ${esc(myName().split(' ')[0])}</h1>
-    ${shift?.stale ? `<div class="warn">Deine Zeit läuft seit ${day(shift.start)}, ${clock(shift.start)} Uhr. Feierabend vergessen? Trag ihn unter Zeiten nach.</div>` : ''}
-    ${locState !== 'granted' ? `<div class="warn">Die App braucht beim Stempeln deinen Standort.${locState === 'denied' ? ' Er ist gerade blockiert. Erlaube ihn in den Einstellungen deines Handys.' : ''}<button class="btn" onclick="allowLoc()">Standort erlauben</button></div>` : ''}
-    <h2>Heute</h2>
-    <div class="verlauf">${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : '<p class="muted">Noch keine Stempel heute.</p>'}</div>
+    <h1>${t('Hallo {n}', { n: esc(myName().split(' ')[0]) })}</h1>
+    ${shift?.stale ? `<div class="warn">${t('Deine Zeit läuft seit {d}, {c} Uhr. Feierabend vergessen? Trag ihn unter Zeiten nach.', { d: day(shift.start), c: clock(shift.start) })}</div>` : ''}
+    ${locState !== 'granted' ? `<div class="warn">${t('Die App braucht beim Stempeln deinen Standort.')}${locState === 'denied' ? ' ' + t('Er ist gerade blockiert. Erlaube ihn in den Einstellungen deines Handys.') : ''}<button class="btn" onclick="allowLoc()">${t('Standort erlauben')}</button></div>` : ''}
+    <h2>${t('Heute')}</h2>
+    <div class="verlauf">${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : `<p class="muted">${t('Noch keine Stempel heute.')}</p>`}</div>
     <div class="dock">
       <section class="clock ${state}">
-        <div class="state">${{ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state]}</div>
+        <div class="state">${t({ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state])}</div>
         <div id="timer" class="timer" role="timer">${timer(shift ? shift.work : 0)}</div>
         <div class="muted">${sub}</div>
-        <div class="muted small week">Diese Woche: ${hm(week)}</div>
+        <div class="muted small week">${t('Diese Woche: {h}', { h: hmL(week) })}</div>
       </section>
       ${btns}
-      ${places.length ? `<p class="hint center">Start und Feierabend nur vor Ort: ${places.map(p => esc(p.name)).join(', ')}</p>` : ''}
+      ${places.length ? `<p class="hint center">${t('Start und Feierabend nur vor Ort: {p}', { p: places.map(p => esc(p.name)).join(', ') })}</p>` : ''}
     </div>
   </div>`;
 }
@@ -400,124 +421,124 @@ function stempelnHtml() {
 function editWhere(s) {
   if (!s.editLoc) return '';
   const chk = placeCheck(s.editLoc, firm.places);
-  return chk ? (chk.ok ? 'in ' + chk.place.name : dist(chk.dist) + ' von ' + chk.place.name) : 'Ort erfasst';
+  return chk ? t(chk.ok ? 'in {p}' : '{d} von {p}', { p: chk.place.name, d: dist(chk.dist) }) : t('Ort erfasst');
 }
-const fixText = ss => { const m = ss.find(x => x.manual) || ss.find(x => x.edited); if (!m) return ''; const w = editWhere(m); return (m.manual ? 'nachgetragen' : 'geändert') + (w ? ' (' + w + ')' : ''); };
+const fixText = ss => { const m = ss.find(x => x.manual) || ss.find(x => x.edited); if (!m) return ''; const w = editWhere(m); return t(m.manual ? 'nachgetragen' : 'geändert') + (w ? ' (' + w + ')' : ''); };
 // Nachtragen/Ändern: Grund ist Pflicht (außer Chef), der Standort beim Eintragen wird mitgespeichert
 const NEED_REASON = 'Bitte einen Grund angeben, z. B. „Stempeln vergessen“. Den sieht der Chef.';
 const reasonOk = note => chef() || note.length >= 3;
 async function editLocation(btn) {
   const label = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = 'Standort wird ermittelt …'; }
+  if (btn) { btn.disabled = true; btn.textContent = t('Standort wird ermittelt …'); }
   try { return await locate(); }
-  catch (e) { if (chef()) return null; throw new Error(locErr(e) + ' Ohne Standort kann nicht nachgetragen oder geändert werden.'); }
+  catch (e) { if (chef()) return null; throw new Error(locErr(e) + ' ' + t('Ohne Standort kann nicht nachgetragen oder geändert werden.')); }
   finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
 }
 function stampRow(s) {
-  const mark = s.deleted ? '<span class="tag red">gelöscht</span>'
-    : s.manual ? '<span class="tag orange">nachgetragen</span>'
-    : s.edited ? `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>` : '';
-  const by = s.edited && s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : '';
-  const where = s.place ? '📍 ' + esc(s.place) : s.loc ? (s.dist != null ? '📍 außerhalb, ' + dist(s.dist) : '📍 Standort') : s.manual ? '' : '📍 ohne Standort';
+  const mark = s.deleted ? `<span class="tag red">${t('gelöscht')}</span>`
+    : s.manual ? `<span class="tag orange">${t('nachgetragen')}</span>`
+    : s.edited ? `<span class="tag orange">${s.origAt ? t('geändert, vorher {c}', { c: clock(s.origAt) }) : t('geändert')}</span>` : '';
+  const by = s.edited && s.editedBy && s.editedBy !== s.uid ? ` <span class="tag">${t('vom Chef')}</span>` : '';
+  const where = s.place ? '📍 ' + esc(s.place) : s.loc ? (s.dist != null ? '📍 ' + t('außerhalb, {d}', { d: dist(s.dist) }) : '📍 ' + t('Standort')) : s.manual ? '' : '📍 ' + t('ohne Standort');
   const ew = editWhere(s), ml = s.loc || s.editLoc;
   return `<div class="item ${s.deleted ? 'del' : ''}">
-    <button class="itemmain" onclick="editStamp('${s.id}')"><span class="t">${clock(s.at)}</span><span class="grow"><b>${NAMES[s.type]}</b><span class="muted small">${where} ${mark}${by}${ew ? ' · 📱 ' + esc(ew) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>
-    ${ml && chef() ? `<a class="small" href="${mapUrl(ml)}" target="_blank" rel="noopener">Karte</a>` : ''}
+    <button class="itemmain" onclick="editStamp('${s.id}')"><span class="t">${clock(s.at)}</span><span class="grow"><b>${nm(s.type)}</b><span class="muted small">${where} ${mark}${by}${ew ? ' · 📱 ' + esc(ew) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>
+    ${ml && chef() ? `<a class="small" href="${mapUrl(ml)}" target="_blank" rel="noopener">${t('Karte')}</a>` : ''}
   </div>`;
 }
 
 // ---------- Zeiten ----------
 const KIND = { tag: 'Tag', woche: 'Woche', monat: 'Monat' };
 function rangeLabel(kind, r) {
-  if (kind === 'tag') return dayStart(Date.now()) === r.from ? 'Heute' : new Date(r.from).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
-  if (kind === 'woche') return `KW ${kw(r.from)} · ${day(r.from)} bis ${day(r.to - 1)}`;
-  return new Date(r.from).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  if (kind === 'tag') return dayStart(Date.now()) === r.from ? t('Heute') : new Date(r.from).toLocaleDateString(loc(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  if (kind === 'woche') return t('KW {k} · {a} bis {b}', { k: kw(r.from), a: day(r.from), b: day(r.to - 1) });
+  return monthName(r.from);
 }
 function setKind(k) { view.kind = k; render(); }
 function move(n) { view.t = moveRange(view.kind, view.t, n); render(); }
-function openDay(t) { view = { kind: 'tag', t }; render(); $('#app').scrollTop = 0; }
+function openDay(ms) { view = { kind: 'tag', t: ms }; render(); $('#app').scrollTop = 0; }
 
 function zeitenHtml(list, who) {
   const r = range(view.kind, view.t), sh = shifts(list).filter(s => s.start >= r.from && s.start < r.to);
   const total = sh.reduce((n, s) => n + s.work, 0);
-  const ad = absenceDays(absences.filter(a => a.uid === (who ? who.uid : me.uid)), r.from, r.to), absText = absSummary(ad);
+  const ad = absenceDays(absences.filter(a => a.uid === (who ? who.uid : me.uid)), r.from, r.to), absText = absSummaryL(ad);
   let body;
   if (view.kind === 'tag') {
     const raw = list.filter(s => s.at >= r.from && s.at < r.to).sort((a, b) => a.at - b.at);
     const pause = sh.reduce((n, s) => n + s.pause, 0);
     dayMap = { groups: mapGroups(raw), path: true };
     body = (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
-      + (raw.length ? `${dayMap.groups.length ? '<div id="daymap" class="daymap" aria-label="Karte mit den Stempelorten des Tages"></div>' : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">Pause gesamt: ${hm(pause)}</p>` : ''}`
-        : ad.length ? '' : '<p class="muted center">Keine Stempel an diesem Tag.</p>');
+      + (raw.length ? `${dayMap.groups.length ? `<div id="daymap" class="daymap" aria-label="${t('Karte mit den Stempelorten des Tages')}"></div>` : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">${t('Pause gesamt: {h}', { h: hmL(pause) })}</p>` : ''}`
+        : ad.length ? '' : `<p class="muted center">${t('Keine Stempel an diesem Tag.')}</p>`);
   } else {
     const rows = new Map();
     const at = k => { if (!rows.has(k)) rows.set(k, { ss: [], ad: [] }); return rows.get(k); };
     for (const s of sh) at(dayStart(s.start)).ss.push(s);
     for (const a of ad) at(a.t).ad.push(a);
-    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list) : '') + x.ad.map(absRow).join('')).join('')}</div>` : '<p class="muted center">Keine Zeiten in diesem Zeitraum.</p>';
+    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list) : '') + x.ad.map(absRow).join('')).join('')}</div>` : `<p class="muted center">${t('Keine Zeiten in diesem Zeitraum.')}</p>`;
   }
-  const admin = who && who.uid !== me.uid ? `<h2>Mitarbeiter</h2>
-    <p class="muted small">Datenschutz-Hinweis ${who.privacyAt ? 'bestätigt am ' + dateTime(who.privacyAt) + ' Uhr' : 'noch nicht bestätigt'}.</p>
-    <button class="btn" onclick="toggleChef()">${who.role === 'chef' ? 'Chef-Rechte entfernen' : 'Zum Chef machen'}</button>
-    <button class="btn danger" onclick="removeMember()">Aus der Firma entfernen</button>` : '';
-  return `${who ? `<button class="back" onclick="closeMember()">‹ Team</button><h1>${esc(who.name)}</h1>` : '<h1>Meine Zeiten</h1>'}
-    <div class="seg" role="tablist">${Object.keys(KIND).map(k => `<button role="tab" aria-selected="${view.kind === k}" class="${view.kind === k ? 'on' : ''}" onclick="setKind('${k}')">${KIND[k]}</button>`).join('')}</div>
-    <div class="nav"><button onclick="move(-1)" aria-label="Zurück">‹</button><span>${rangeLabel(view.kind, r)}</span><button onclick="move(1)" aria-label="Weiter">›</button></div>
-    <div class="sum"><span class="muted">Arbeitszeit</span><b>${hm(total)}</b></div>
+  const admin = who && who.uid !== me.uid ? `<h2>${t('Mitarbeiter')}</h2>
+    <p class="muted small">${who.privacyAt ? t('Datenschutz-Hinweis bestätigt am {d} Uhr.', { d: dateTime(who.privacyAt) }) : t('Datenschutz-Hinweis noch nicht bestätigt.')}</p>
+    <button class="btn" onclick="toggleChef()">${who.role === 'chef' ? t('Chef-Rechte entfernen') : t('Zum Chef machen')}</button>
+    <button class="btn danger" onclick="removeMember()">${t('Aus der Firma entfernen')}</button>` : '';
+  return `${who ? `<button class="back" onclick="closeMember()">‹ ${t('Team')}</button><h1>${esc(who.name)}</h1>` : `<h1>${t('Meine Zeiten')}</h1>`}
+    <div class="seg" role="tablist">${Object.keys(KIND).map(k => `<button role="tab" aria-selected="${view.kind === k}" class="${view.kind === k ? 'on' : ''}" onclick="setKind('${k}')">${t(KIND[k])}</button>`).join('')}</div>
+    <div class="nav"><button onclick="move(-1)" aria-label="${t('Voriger Zeitraum')}">‹</button><span>${rangeLabel(view.kind, r)}</span><button onclick="move(1)" aria-label="${t('Nächster Zeitraum')}">›</button></div>
+    <div class="sum"><span class="muted">${t('Arbeitszeit')}</span><b>${hmL(total)}</b></div>
     ${absText ? `<p class="muted small abssum">${absText}</p>` : ''}
-    ${locked(r.from) ? '<p class="muted small">🔒 Abgeschlossen, Änderungen nicht mehr möglich.</p>' : ''}
+    ${locked(r.from) ? `<p class="muted small">🔒 ${t('Abgeschlossen, Änderungen nicht mehr möglich.')}</p>` : ''}
     ${body}
-    <div class="row2"><button class="btn" onclick="addSheet()">Zeit nachtragen</button><button class="btn" onclick="exportPdf()">PDF teilen</button></div>
-    <button class="btn" onclick="absSheet()">Urlaub oder krank eintragen</button>
+    <div class="row2"><button class="btn" onclick="addSheet()">${t('Zeit nachtragen')}</button><button class="btn" onclick="exportPdf()">${t('PDF teilen')}</button></div>
+    <button class="btn" onclick="absSheet()">${t('Urlaub oder krank eintragen')}</button>
     ${admin}`;
 }
 function absRow(d) {
-  return `<button class="item" onclick="absEdit('${d.id}')"><span class="t">${day(d.t)}</span><span class="grow"><b>${ABS[d.kind]}</b><span class="muted small">ganztägig</span></span><span class="tag ${d.kind === 'krank' ? 'red' : 'blue'}">${ABS[d.kind]}</span></button>`;
+  return `<button class="item" onclick="absEdit('${d.id}')"><span class="t">${day(d.t)}</span><span class="grow"><b>${ab(d.kind)}</b><span class="muted small">${t('ganztägig')}</span></span><span class="tag ${d.kind === 'krank' ? 'red' : 'blue'}">${ab(d.kind)}</span></button>`;
 }
 
 // ---------- Urlaub / Krank: trägt jeder selbst ein, der Chef sieht es ----------
-const isoDay = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const isoDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function absSheet() {
   const d = isoDay(view.kind === 'tag' ? view.t : Date.now());
-  openSheet(`<h2>Urlaub oder krank${other ? ' für ' + esc(other.name) : ''}</h2>
-    <label>Was?<select id="akind">${Object.keys(ABS).map(k => `<option value="${k}">${ABS[k]}</option>`).join('')}</select></label>
-    <div class="row2"><label>Von<input id="afrom" type="date" value="${d}"></label><label>Bis<input id="ato" type="date" value="${d}"></label></div>
-    <label>Notiz (optional)<input id="anote" placeholder="z. B. Krankmeldung liegt vor"></label>
-    <p class="hint">Gezählt werden nur Montag bis Freitag. Der Chef sieht den Eintrag.</p>
-    <button class="btn primary" onclick="saveAbs()">Speichern</button>`);
+  openSheet(`<h2>${t('Urlaub oder krank')}${other ? ' · ' + esc(other.name) : ''}</h2>
+    <label>${t('Was?')}<select id="akind">${Object.keys(ABS).map(k => `<option value="${k}">${ab(k)}</option>`).join('')}</select></label>
+    <div class="row2"><label>${t('Von')}<input id="afrom" type="date" value="${d}"></label><label>${t('Bis')}<input id="ato" type="date" value="${d}"></label></div>
+    <label>${t('Notiz (optional)')}<input id="anote" placeholder="${t('z. B. Krankmeldung liegt vor')}"></label>
+    <p class="hint">${t('Gezählt werden nur Montag bis Freitag. Der Chef sieht den Eintrag.')}</p>
+    <button class="btn primary" onclick="saveAbs()">${t('Speichern')}</button>`);
 }
 async function saveAbs() {
   const day0 = v => v ? new Date(`${v}T00:00`).getTime() : NaN;
   const from = day0($('#afrom').value), to = day0($('#ato').value);
-  if (!from || !to) return toast('Bitte Von und Bis angeben.', true);
-  if (to < from) return toast('„Bis“ liegt vor „Von“.', true);
-  if (to - from > 62 * 864e5) return toast('Höchstens zwei Monate auf einmal eintragen.', true);
-  if (locked(from)) return toast(LOCKED_MSG, true);
+  if (!from || !to) return toast(t('Bitte Von und Bis angeben.'), true);
+  if (to < from) return toast(t('„Bis“ liegt vor „Von“.'), true);
+  if (to - from > 62 * 864e5) return toast(t('Höchstens zwei Monate auf einmal eintragen.'), true);
+  if (locked(from)) return toast(t(LOCKED_MSG), true);
   const uid = other ? other.uid : me.uid;
   try {
     await db.collection(`firms/${firm.id}/absences`).add({ uid, kind: $('#akind').value, from: fromMs(from), to: fromMs(to), note: $('#anote').value.trim(), createdBy: me.uid, createdAt: TS(), deleted: false });
-    closeSheet(); toast('Eingetragen');
+    closeSheet(); toast(t('Eingetragen'));
   } catch (e) { fail(e); }
 }
 function absEdit(id) {
   const a = absences.find(x => x.id === id);
   if (!a) return;
-  const n = absenceDays([a], 0, Infinity).length, by = a.createdBy !== a.uid ? ' vom Chef' : '';
-  openSheet(`<h2>${ABS[a.kind]}</h2>
-    <p>${day(a.from)}${a.to > a.from ? ' bis ' + day(a.to) : ''} · ${days(n)}</p>
+  const n = absenceDays([a], 0, Infinity).length;
+  openSheet(`<h2>${ab(a.kind)}</h2>
+    <p>${day(a.from)}${a.to > a.from ? ' – ' + day(a.to) : ''} · ${daysL(n)}</p>
     ${a.note ? `<p class="muted">${esc(a.note)}</p>` : ''}
-    <p class="hint">Eingetragen${by} am ${dateTime(a.createdAt)} Uhr.</p>
-    ${locked(a.from) ? `<p class="warn">${LOCKED_MSG}</p>` : `<button class="btn danger" onclick="delAbs('${id}')">Eintrag entfernen</button>`}`);
+    <p class="hint">${t(a.createdBy !== a.uid ? 'Vom Chef eingetragen am {d} Uhr.' : 'Eingetragen am {d} Uhr.', { d: dateTime(a.createdAt) })}</p>
+    ${locked(a.from) ? `<p class="warn">${t(LOCKED_MSG)}</p>` : `<button class="btn danger" onclick="delAbs('${id}')">${t('Eintrag entfernen')}</button>`}`);
 }
 async function delAbs(id) {
-  try { await db.doc(`firms/${firm.id}/absences/${id}`).update({ deleted: true, deletedBy: me.uid, deletedAt: TS() }); closeSheet(); toast('Entfernt'); }
+  try { await db.doc(`firms/${firm.id}/absences/${id}`).update({ deleted: true, deletedBy: me.uid, deletedAt: TS() }); closeSheet(); toast(t('Entfernt')); }
   catch (e) { fail(e); }
 }
 function dayRow(k, ss, list) {
   const work = ss.reduce((n, s) => n + s.work, 0), pause = ss.reduce((n, s) => n + s.pause, 0);
   const edited = list.some(x => x.edited && dayStart(x.at) === k), missing = ss.some(s => s.unclosed);
-  const times = ss.map(s => `${clock(s.start)}–${s.running ? 'läuft' : s.unclosed ? '?' : clock(s.end)}`).join(', ');
-  return `<button class="item" onclick="openDay(${k})"><span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">Pause ${hm(pause)}${edited ? ' <span class="tag orange">geändert</span>' : ''}${missing ? ' <span class="tag red">Feierabend fehlt</span>' : ''}</span></span><b>${hm(work)}</b></button>`;
+  const times = ss.map(s => `${clock(s.start)}–${s.running ? t('läuft') : s.unclosed ? '?' : clock(s.end)}`).join(', ');
+  return `<button class="item" onclick="openDay(${k})"><span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">${t('Pause {h}', { h: hmL(pause) })}${edited ? ` <span class="tag orange">${t('geändert')}</span>` : ''}${missing ? ` <span class="tag red">${t('Feierabend fehlt')}</span>` : ''}</span></span><b>${hmL(work)}</b></button>`;
 }
 
 // Bearbeiten: Jede Änderung setzt edited = true und behält die Originalzeit (firestore.rules erzwingt das)
@@ -525,113 +546,121 @@ const findStamp = id => [...stamps, ...(other ? other.stamps : []), ...teamStamp
 function editStamp(id) {
   const s = findStamp(id);
   if (!s) return;
-  openSheet(`<h2>${NAMES[s.type]} bearbeiten</h2>
-    ${s.origAt ? `<p class="hint">Ursprünglich gestempelt: ${dateTime(s.origAt)} Uhr</p>` : ''}
-    ${s.loc ? `<p class="hint">Gestempelt ${s.place ? 'bei ' + esc(s.place) : s.dist != null ? 'außerhalb' : 'mit Standort'} (±${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Auf der Karte</a></p>` : ''}
-    ${s.edited && s.editedAt ? `<p class="hint">${s.manual ? 'Nachgetragen' : 'Zuletzt geändert'} am ${dateTime(s.editedAt)} Uhr${s.editLoc ? `, ${esc(editWhere(s))} (±${s.editLoc.acc} m) · <a href="${mapUrl(s.editLoc)}" target="_blank" rel="noopener">Auf der Karte</a>` : ''}</p>` : ''}
-    ${locked(s.at) ? `<p><b>${clock(s.at)} Uhr</b>, ${day(s.at)}${s.note ? ' · ' + esc(s.note) : ''}</p><p class="warn">${LOCKED_MSG}</p>` : `
-    <label>Art<select id="etype">${Object.keys(NAMES).map(k => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${NAMES[k]}</option>`).join('')}</select></label>
-    <label>Datum und Uhrzeit<input id="eat" type="datetime-local" value="${localInput(s.at)}"></label>
-    <label>Grund${chef() ? '' : ' (Pflicht)'}, sieht der Chef<input id="enote" value="${esc(s.note || '')}" placeholder="z. B. Stempeln vergessen"></label>
-    <p class="hint">Jede Änderung wird markiert. Der Chef sieht sie mit Grund und dem Ort, an dem du sie machst.</p>
-    <button class="btn primary" onclick="saveEdit('${id}', undefined, this)">Speichern</button>
-    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false, this)">Wiederherstellen</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true, this)">Stempel löschen</button>`}`}`);
+  const placeLine = s.place ? t('bei {p}', { p: esc(s.place) }) : s.dist != null ? t('außerhalb') : t('mit Standort');
+  openSheet(`<h2>${t('{s} bearbeiten', { s: nm(s.type) })}</h2>
+    ${s.origAt ? `<p class="hint">${t('Ursprünglich gestempelt: {d} Uhr', { d: dateTime(s.origAt) })}</p>` : ''}
+    ${s.loc ? `<p class="hint">${t('Gestempelt {w}', { w: placeLine })} (±${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">${t('Auf der Karte')}</a></p>` : ''}
+    ${s.edited && s.editedAt ? `<p class="hint">${t(s.manual ? 'Nachgetragen am {d} Uhr' : 'Zuletzt geändert am {d} Uhr', { d: dateTime(s.editedAt) })}${s.editLoc ? `, ${esc(editWhere(s))} (±${s.editLoc.acc} m) · <a href="${mapUrl(s.editLoc)}" target="_blank" rel="noopener">${t('Auf der Karte')}</a>` : ''}</p>` : ''}
+    ${locked(s.at) ? `<p><b>${clock(s.at)}</b>, ${day(s.at)}${s.note ? ' · ' + esc(s.note) : ''}</p><p class="warn">${t(LOCKED_MSG)}</p>` : `
+    <label>${t('Art')}<select id="etype">${Object.keys(NAMES).map(k => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${nm(k)}</option>`).join('')}</select></label>
+    <label>${t('Datum und Uhrzeit')}<input id="eat" type="datetime-local" value="${localInput(s.at)}"></label>
+    <label>${t(chef() ? 'Grund, sieht der Chef' : 'Grund (Pflicht), sieht der Chef')}<input id="enote" value="${esc(s.note || '')}" placeholder="${t('z. B. Stempeln vergessen')}"></label>
+    <p class="hint">${t('Jede Änderung wird markiert. Der Chef sieht sie mit Grund und dem Ort, an dem du sie machst.')}</p>
+    <button class="btn primary" onclick="saveEdit('${id}', undefined, this)">${t('Speichern')}</button>
+    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false, this)">${t('Wiederherstellen')}</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true, this)">${t('Stempel löschen')}</button>`}`}`);
 }
 async function saveEdit(id, del, btn) {
   const s = findStamp(id), at = new Date($('#eat').value).getTime();
-  if (!at) return toast('Bitte Datum und Uhrzeit angeben.', true);
-  if (locked(at)) return toast(LOCKED_MSG, true);
+  if (!at) return toast(t('Bitte Datum und Uhrzeit angeben.'), true);
+  if (locked(at)) return toast(t(LOCKED_MSG), true);
   const type = $('#etype').value, note = $('#enote').value.trim(), sameMinute = Math.floor(at / 60000) === Math.floor(s.at / 60000);
   if (del === undefined && sameMinute && type === s.type && note === (s.note || '')) return closeSheet();
-  if (!reasonOk(note)) { $('#enote').focus(); return toast(NEED_REASON, true); }
+  if (!reasonOk(note)) { $('#enote').focus(); return toast(t(NEED_REASON), true); }
   try {
     const editLoc = await editLocation(btn);
     const upd = { type, at: sameMinute ? s.raw.at : fromMs(at), note, edited: true, origAt: s.edited ? s.raw.origAt : s.raw.at, editedBy: me.uid, editedAt: TS(), editLoc };
     if (del !== undefined) upd.deleted = del;
-    await db.doc(`firms/${firm.id}/stamps/${id}`).update(upd); closeSheet(); toast(del ? 'Stempel gelöscht' : 'Gespeichert');
+    await db.doc(`firms/${firm.id}/stamps/${id}`).update(upd); closeSheet(); toast(t(del ? 'Stempel gelöscht' : 'Gespeichert'));
   } catch (e) { e.code ? fail(e) : toast(e.message, true); }
 }
 
 function addSheet() {
-  const d = new Date(range('tag', view.kind === 'tag' ? view.t : Date.now()).from);
-  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  openSheet(`<h2>Zeit nachtragen${other ? ' für ' + esc(other.name) : ''}</h2>
-    <label>Was?<select id="mtype" onchange="manualFields()"><option value="schicht">Ganze Arbeitszeit</option>${Object.keys(NAMES).map(k => `<option value="${k}">Nur ${NAMES[k]}</option>`).join('')}</select></label>
-    <label>Datum<input id="mdate" type="date" value="${date}"></label>
+  const date = isoDay(range('tag', view.kind === 'tag' ? view.t : Date.now()).from);
+  openSheet(`<h2>${t('Zeit nachtragen')}${other ? ' · ' + esc(other.name) : ''}</h2>
+    <label>${t('Was?')}<select id="mtype" onchange="manualFields()"><option value="schicht">${t('Ganze Arbeitszeit')}</option>${Object.keys(NAMES).map(k => `<option value="${k}">${t('Nur {s}', { s: nm(k) })}</option>`).join('')}</select></label>
+    <label>${t('Datum')}<input id="mdate" type="date" value="${date}"></label>
     <div id="mfields"></div>
-    <label>Grund${chef() ? '' : ' (Pflicht)'}, sieht der Chef<input id="mnote" placeholder="z. B. Stempeln vergessen"></label>
-    <p class="hint">Nachgetragene Zeiten sind für den Chef als „nachgetragen“ markiert, mit Grund und dem Ort, an dem du sie einträgst.</p>
-    <button class="btn primary" onclick="saveManual(this)">Speichern</button>`);
+    <label>${t(chef() ? 'Grund, sieht der Chef' : 'Grund (Pflicht), sieht der Chef')}<input id="mnote" placeholder="${t('z. B. Stempeln vergessen')}"></label>
+    <p class="hint">${t('Nachgetragene Zeiten sind für den Chef als „nachgetragen“ markiert, mit Grund und dem Ort, an dem du sie einträgst.')}</p>
+    <button class="btn primary" onclick="saveManual(this)">${t('Speichern')}</button>`);
   manualFields();
 }
 function manualFields() {
   $('#mfields').innerHTML = $('#mtype').value === 'schicht'
-    ? `<div class="row2"><label>Von<input id="mfrom" type="time" value="07:00"></label><label>Bis<input id="mto" type="time" value="16:00"></label></div>
-       <label>Pause in Minuten<input id="mpause" type="number" min="0" step="5" value="30" inputmode="numeric"></label>`
-    : '<label>Uhrzeit<input id="mfrom" type="time" value="07:00"></label>';
+    ? `<div class="row2"><label>${t('Von')}<input id="mfrom" type="time" value="07:00"></label><label>${t('Bis')}<input id="mto" type="time" value="16:00"></label></div>
+       <label>${t('Pause in Minuten')}<input id="mpause" type="number" min="0" step="5" value="30" inputmode="numeric"></label>`
+    : `<label>${t('Uhrzeit')}<input id="mfrom" type="time" value="07:00"></label>`;
 }
 async function saveManual(btn) {
-  const kind = $('#mtype').value, date = $('#mdate').value, at = t => new Date(`${date}T${t}`).getTime();
+  const kind = $('#mtype').value, date = $('#mdate').value, at = hhmm => new Date(`${date}T${hhmm}`).getTime();
   const from = at($('#mfrom').value);
-  if (!date || !from) return toast('Bitte Datum und Uhrzeit angeben.', true);
-  if (locked(from)) return toast(LOCKED_MSG, true);
+  if (!date || !from) return toast(t('Bitte Datum und Uhrzeit angeben.'), true);
+  if (locked(from)) return toast(t(LOCKED_MSG), true);
   let list = [[kind, from]];
   if (kind === 'schicht') {
     let to = at($('#mto').value);
-    if (!to) return toast('Bitte das Ende angeben.', true);
+    if (!to) return toast(t('Bitte das Ende angeben.'), true);
     if (to <= from) to += 864e5;   // über Mitternacht
     const p = Math.max(0, +$('#mpause').value || 0) * 60000;
-    if (p >= to - from) return toast('Die Pause ist länger als die Arbeitszeit.', true);
+    if (p >= to - from) return toast(t('Die Pause ist länger als die Arbeitszeit.'), true);
     const ps = Math.round((from + (to - from) / 2 - p / 2) / 60000) * 60000;   // Pause in die Mitte legen
     list = [['start', from], ...(p ? [['pause', ps], ['weiter', ps + p]] : []), ['ende', to]];
   }
   const note = $('#mnote').value.trim(), uid = other ? other.uid : me.uid, b = db.batch();
-  if (!reasonOk(note)) { $('#mnote').focus(); return toast(NEED_REASON, true); }
+  if (!reasonOk(note)) { $('#mnote').focus(); return toast(t(NEED_REASON), true); }
   try {
     const editLoc = await editLocation(btn);
-    for (const [type, t] of list) b.set(db.collection(`firms/${firm.id}/stamps`).doc(),
-      { uid, type, at: fromMs(t), loc: null, place: null, dist: null, edited: true, manual: true, origAt: null, editedBy: me.uid, editedAt: TS(), note, editLoc });
-    await b.commit(); closeSheet(); toast('Nachgetragen'); view = { kind: 'tag', t: from }; render();
+    for (const [type, ms] of list) b.set(db.collection(`firms/${firm.id}/stamps`).doc(),
+      { uid, type, at: fromMs(ms), loc: null, place: null, dist: null, edited: true, manual: true, origAt: null, editedBy: me.uid, editedAt: TS(), note, editLoc });
+    await b.commit(); closeSheet(); toast(t('Nachgetragen')); view = { kind: 'tag', t: from }; render();
   } catch (e) { e.code ? fail(e) : toast(e.message, true); }
 }
 
-// ---------- PDF ----------
-const placeText = s => s ? (s.place || (s.loc ? (s.dist != null ? 'außerhalb ' + dist(s.dist) : 'Standort') : s.manual ? 'nachgetragen' : '–')) : '';
+// ---------- PDF / CSV ----------
+// Exporte bleiben deutsch: Lohnbüro und Lexware sind deutsch, und die PDF-Standardschrift kann kein Kyrillisch
+function inGerman(fn) { const l = LANG; LANG = 'de'; try { return fn(); } finally { LANG = l; } }
+const placeText = s => s ? (s.place || (s.loc ? (s.dist != null ? t('außerhalb {d}', { d: dist(s.dist) }) : t('Standort')) : s.manual ? t('nachgetragen') : '–')) : '';
 async function makePdf(people, r, label, fileName) {
-  if (!window.jspdf?.jsPDF) return toast('Das PDF-Modul ist nicht geladen. Öffne die App einmal mit Internet.', true);
-  const doc = new jspdf.jsPDF();
-  people.forEach((p, i) => {
-    if (i) doc.addPage();
-    const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to), total = sh.reduce((n, s) => n + s.work, 0);
-    const ad = absenceDays(p.abs, r.from, r.to);
-    doc.setFontSize(16); doc.text(`Arbeitszeiten ${p.name}`, 14, 18);
-    doc.setFontSize(10); doc.text(`${firm.name} · ${label}`, 14, 25);
-    const rows = sh.map(s => {
-      const end = s.stamps.find(x => x.type === 'ende');
-      const hint = [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ');
-      return [s.start, [day(s.start), clock(s.start), s.running ? '' : s.unclosed ? '?' : clock(s.end), hm(s.pause), hm(s.work), placeText(s.stamps[0]) + (end ? ' / ' + placeText(end) : ''), hint]];
-    }).concat(ad.map(a => [a.t, [day(a.t), '', '', '', '', '', ABS[a.kind] + ', ganztägig']]));
-    const body = rows.sort((x, y) => x[0] - y[0]).map(x => x[1]);
-    doc.autoTable({ startY: 30, head: [['Datum', 'Beginn', 'Ende', 'Pause', 'Arbeit', 'Ort Start / Ende', 'Hinweis']], body,
-      foot: [['Summe', '', '', '', hm(total), '', absSummary(ad)]], styles: { fontSize: 9 }, headStyles: { fillColor: [30, 30, 30] }, footStyles: { fillColor: [235, 235, 235], textColor: 20 } });
-    doc.setFontSize(8);
-    doc.text(`Erstellt am ${dateTime(Date.now())} Uhr. „geändert“ und „nachgetragen“ = von Hand korrigiert, Original in der App einsehbar.${locked(r.from) ? ' Monat abgeschlossen.' : ''}`, 14, doc.lastAutoTable.finalY + 8);
+  if (!window.jspdf?.jsPDF) return toast(t('Das PDF-Modul ist nicht geladen. Öffne die App einmal mit Internet.'), true);
+  const blob = inGerman(() => {
+    const doc = new jspdf.jsPDF();
+    people.forEach((p, i) => {
+      if (i) doc.addPage();
+      const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to), total = sh.reduce((n, s) => n + s.work, 0);
+      const ad = absenceDays(p.abs, r.from, r.to);
+      doc.setFontSize(16); doc.text(`Arbeitszeiten ${p.name}`, 14, 18);
+      doc.setFontSize(10); doc.text(`${firm.name} · ${label}`, 14, 25);
+      const rows = sh.map(s => {
+        const end = s.stamps.find(x => x.type === 'ende');
+        const hint = [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ');
+        return [s.start, [day(s.start), clock(s.start), s.running ? '' : s.unclosed ? '?' : clock(s.end), hm(s.pause), hm(s.work), placeText(s.stamps[0]) + (end ? ' / ' + placeText(end) : ''), hint]];
+      }).concat(ad.map(a => [a.t, [day(a.t), '', '', '', '', '', ABS[a.kind] + ', ganztägig']]));
+      const body = rows.sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      doc.autoTable({ startY: 30, head: [['Datum', 'Beginn', 'Ende', 'Pause', 'Arbeit', 'Ort Start / Ende', 'Hinweis']], body,
+        foot: [['Summe', '', '', '', hm(total), '', absSummary(ad)]], styles: { fontSize: 9 }, headStyles: { fillColor: [30, 30, 30] }, footStyles: { fillColor: [235, 235, 235], textColor: 20 } });
+      doc.setFontSize(8);
+      doc.text(`Erstellt am ${dateTime(Date.now())} Uhr. „geändert“ und „nachgetragen“ = von Hand korrigiert, Original in der App einsehbar.${locked(r.from) ? ' Monat abgeschlossen.' : ''}`, 14, doc.lastAutoTable.finalY + 8);
+    });
+    return doc.output('blob');
   });
-  return shareFile(new File([doc.output('blob')], fileName, { type: 'application/pdf' }));
+  return shareFile(new File([blob], fileName, { type: 'application/pdf' }));
 }
 // Lexware lohn+gehalt / Excel: eine Zeile pro Schicht bzw. Abwesenheitstag, Dezimalstunden
 function makeCsv(people, r, label, fileName) {
-  const lines = [csvLine(['Name', 'Datum', 'Beginn', 'Ende', 'Pause (Std.)', 'Arbeitszeit (Std.)', 'Abwesenheit', 'Hinweis'])];
-  const date = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  for (const p of people) {
-    const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to);
-    const rows = sh.map(s => [s.start, [p.name, date(s.start), clock(s.start), s.running || s.unclosed ? '' : clock(s.end), hours(s.pause), hours(s.work), '',
-      [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
-      .concat(absenceDays(p.abs, r.from, r.to).map(a => [a.t, [p.name, date(a.t), '', '', '', '', ABS[a.kind], '']]));
-    rows.sort((x, y) => x[0] - y[0]).forEach(x => lines.push(csvLine(x[1])));
-  }
+  const text = inGerman(() => {
+    const lines = [csvLine(['Name', 'Datum', 'Beginn', 'Ende', 'Pause (Std.)', 'Arbeitszeit (Std.)', 'Abwesenheit', 'Hinweis'])];
+    const date = ms => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    for (const p of people) {
+      const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to);
+      const rows = sh.map(s => [s.start, [p.name, date(s.start), clock(s.start), s.running || s.unclosed ? '' : clock(s.end), hours(s.pause), hours(s.work), '',
+        [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
+        .concat(absenceDays(p.abs, r.from, r.to).map(a => [a.t, [p.name, date(a.t), '', '', '', '', ABS[a.kind], '']]));
+      rows.sort((x, y) => x[0] - y[0]).forEach(x => lines.push(csvLine(x[1])));
+    }
+    return lines.join('\r\n') + '\r\n';
+  });
   // BOM, damit Excel und Lexware Umlaute richtig lesen
-  return shareFile(new File(['﻿' + lines.join('\r\n') + '\r\n'], fileName, { type: 'text/csv' }));
+  return shareFile(new File(['﻿' + text], fileName, { type: 'text/csv' }));
 }
 async function shareFile(file) {
   if (navigator.canShare?.({ files: [file] })) {
@@ -644,31 +673,32 @@ async function shareFile(file) {
 }
 const safe = s => s.replace(/[^\wäöüÄÖÜß -]/g, '').trim().replace(/\s+/g, '-');
 function exportPdf() {
-  const r = range(view.kind, view.t), who = other || { uid: me.uid, name: myName(), stamps }, label = rangeLabel(view.kind, r);
+  const r = range(view.kind, view.t), who = other || { uid: me.uid, name: myName(), stamps }, label = inGerman(() => rangeLabel(view.kind, r));
   makePdf([{ name: who.name, list: who.stamps, abs: absences.filter(a => a.uid === who.uid) }], r, label, `Arbeitszeiten-${safe(who.name)}-${safe(label)}.pdf`);
 }
 let exportKind = 'pdf';
 function exportAllSheet(kind = 'pdf') {
   exportKind = kind;
   const d = new Date(); if (d.getDate() <= 10) d.setMonth(d.getMonth() - 1);   // Anfang des Monats meist der Vormonat
-  openSheet(`<h2>${kind === 'csv' ? 'Lexware-Export (CSV)' : 'Monat als PDF'}, alle Mitarbeiter</h2>
-    <label>Monat<input id="xmonth" type="month" value="${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}"></label>
-    ${kind === 'csv' ? '<p class="hint">Eine Zeile pro Schicht und pro Urlaubs- oder Krankheitstag, Stunden als Dezimalzahl (8,25). In Lexware lohn+gehalt über den Import-Assistenten die Spalten einmal zuordnen.</p>' : ''}
-    <div id="xout"><button class="btn primary" onclick="exportAllLoad()">${kind === 'csv' ? 'CSV erstellen' : 'PDF erstellen'}</button></div>`);
+  openSheet(`<h2>${t(kind === 'csv' ? 'Lexware-Export (CSV), alle Mitarbeiter' : 'Monat als PDF, alle Mitarbeiter')}</h2>
+    <label>${t('Monat')}<input id="xmonth" type="month" value="${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}"></label>
+    ${kind === 'csv' ? `<p class="hint">${t('Eine Zeile pro Schicht und pro Urlaubs- oder Krankheitstag, Stunden als Dezimalzahl (8,25). In Lexware lohn+gehalt über den Import-Assistenten die Spalten einmal zuordnen.')}</p>` : ''}
+    <p class="hint">${t('Die Datei ist immer auf Deutsch, für Lohnbüro und Lexware.')}</p>
+    <div id="xout"><button class="btn primary" onclick="exportAllLoad()">${t(kind === 'csv' ? 'CSV erstellen' : 'PDF erstellen')}</button></div>`);
 }
 let exportData = null;
 async function exportAllLoad() {
   const [y, m] = $('#xmonth').value.split('-').map(Number);
   if (!y) return;
   const r = range('monat', new Date(y, m - 1, 1).getTime());
-  $('#xout').innerHTML = '<p class="muted">Lädt …</p>';
+  $('#xout').innerHTML = `<p class="muted">${t('Lädt …')}</p>`;
   try {
     const s = await db.collection(`firms/${firm.id}/stamps`).where('at', '>=', fromMs(r.from)).where('at', '<', fromMs(r.to)).get();
-    const all = s.docs.map(toStamp), label = rangeLabel('monat', r);
-    const people = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t => ({ name: t.name, list: all.filter(x => x.uid === t.uid), abs: absences.filter(a => a.uid === t.uid) }));
+    const all = s.docs.map(toStamp), label = inGerman(() => rangeLabel('monat', r));
+    const people = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => ({ name: x.name, list: all.filter(st => st.uid === x.uid), abs: absences.filter(a => a.uid === x.uid) }));
     exportData = [people, r, label, `Arbeitszeiten-${safe(firm.name)}-${safe(label)}.${exportKind}`];
     // Teilen braucht einen frischen Tipp (Safari), darum zweiter Knopf statt direkt teilen
-    $('#xout').innerHTML = `<button class="btn primary" onclick="${exportKind === 'csv' ? 'makeCsv' : 'makePdf'}(...exportData)">${exportKind === 'csv' ? 'CSV' : 'PDF'} teilen (${people.length} Personen)</button>`;
+    $('#xout').innerHTML = `<button class="btn primary" onclick="${exportKind === 'csv' ? 'makeCsv' : 'makePdf'}(...exportData)">${t(exportKind === 'csv' ? 'CSV teilen ({n} Personen)' : 'PDF teilen ({n} Personen)', { n: people.length })}</button>`;
   } catch (e) { fail(e); $('#xout').innerHTML = ''; }
 }
 
@@ -680,61 +710,61 @@ function teamHtml() {
     const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine);
     const today = shifts(mine).filter(s => s.start >= t0).reduce((n, s) => n + s.work, 0);
     const last = mine.filter(s => !s.deleted).sort((a, b) => b.at - a.at)[0];
-    const txt = state === 'arbeit' ? `arbeitet seit ${clock(shift.start)}` : state === 'pause' ? 'in Pause' : last?.type === 'ende' && last.at >= t0 ? `Feierabend ${clock(last.at)}` : 'nicht eingestempelt';
+    const txt = state === 'arbeit' ? t('arbeitet seit {c}', { c: clock(shift.start) }) : state === 'pause' ? t('in Pause') : last?.type === 'ende' && last.at >= t0 ? t('Feierabend {c}', { c: clock(last.at) }) : t('nicht eingestempelt');
     const where = shift ? placeText(shift.stamps[0]) : '';
-    return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot ${state}" aria-hidden="true"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ' <span class="tag">Chef</span>' : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span></span><b>${hm(today)}</b></button>`;
+    return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot ${state}" aria-hidden="true"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ` <span class="tag">${t('Chef')}</span>` : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span></span><b>${hmL(today)}</b></button>`;
   }).join('');
-  const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">Radius ${p.r} m · <a href="${mapUrl(p)}" target="_blank" rel="noopener">Karte</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${esc(p.name)} entfernen">✕</button></div>`).join('');
+  const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">${t('Radius {r} m', { r: p.r })} · <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('Karte')}</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${t('{p} entfernen', { p: esc(p.name) })}">✕</button></div>`).join('');
   // Teamkarte: alle Stempel von heute, Etikett mit Vorname
-  const first = uid => (team.find(t => t.uid === uid)?.name || '?').split(' ')[0];
+  const first = uid => (team.find(x => x.uid === uid)?.name || '?').split(' ')[0];
   const todayLoc = teamStamps.filter(s => s.at >= t0 && s.loc && !s.deleted).map(s => ({ ...s, who: first(s.uid) }));
   dayMap = { groups: mapGroups(todayLoc), path: false };
   // Monatsabschluss: als Nächstes der Monat nach dem letzten Abschluss (anfangs der Vormonat), nie der laufende
   const lk = lockMs(), cur = range('monat', Date.now()).from, next = range('monat', lk || cur - 1);
-  return `<h1>Team</h1>
-    <div class="list">${rows || '<p class="muted item">Noch niemand da. Teile den Einladungslink unten.</p>'}</div>
-    ${todayLoc.length ? '<h2>Heute auf der Karte</h2><div id="daymap" class="daymap" aria-label="Karte mit allen Stempeln des Teams von heute"></div>' : ''}
+  return `<h1>${t('Team')}</h1>
+    <div class="list">${rows || `<p class="muted item">${t('Noch niemand da. Teile den Einladungslink unten.')}</p>`}</div>
+    ${todayLoc.length ? `<h2>${t('Heute auf der Karte')}</h2><div id="daymap" class="daymap" aria-label="${t('Karte mit allen Stempeln des Teams von heute')}"></div>` : ''}
     ${changesHtml()}
-    <h2>Abrechnung</h2>
-    <div class="row2"><button class="btn" onclick="exportAllSheet('pdf')">Monat als PDF</button><button class="btn" onclick="exportAllSheet('csv')">Lexware (CSV)</button></div>
+    <h2>${t('Abrechnung')}</h2>
+    <div class="row2"><button class="btn" onclick="exportAllSheet('pdf')">${t('Monat als PDF')}</button><button class="btn" onclick="exportAllSheet('csv')">${t('Lexware (CSV)')}</button></div>
     <div class="box">
-      <p class="small" style="margin-top:0">${lk ? `🔒 Abgeschlossen bis einschließlich <b>${monthName(lk - 1)}</b>. Diese Zeiten kann niemand mehr ändern.` : 'Noch kein Monat abgeschlossen. Nach dem Abschluss kann niemand mehr Zeiten in dem Monat ändern oder nachtragen.'}</p>
-      ${next.to <= cur ? `<button class="btn primary" onclick="lockMonth()">${monthName(next.from)} abschließen</button>` : ''}
-      ${lk ? `<button class="link" onclick="unlockMonth()">${monthName(lk - 1)} wieder öffnen</button>` : ''}
+      <p class="small" style="margin-top:0">${lk ? '🔒 ' + t('Abgeschlossen bis einschließlich <b>{m}</b>. Diese Zeiten kann niemand mehr ändern.', { m: monthName(lk - 1) }) : t('Noch kein Monat abgeschlossen. Nach dem Abschluss kann niemand mehr Zeiten in dem Monat ändern oder nachtragen.')}</p>
+      ${next.to <= cur ? `<button class="btn primary" onclick="lockMonth()">${t('{m} abschließen', { m: monthName(next.from) })}</button>` : ''}
+      ${lk ? `<button class="link" onclick="unlockMonth()">${t('{m} wieder öffnen', { m: monthName(lk - 1) })}</button>` : ''}
     </div>
-    <h2>Einladen</h2>
-    <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">Teile den Link per WhatsApp. Wer ihn öffnet, hat den Code schon eingetragen.</p>
-      <div class="row2"><button class="btn" onclick="shareCode()">Link teilen</button><button class="btn" onclick="rotateCode()">Neuer Code</button></div></div>
-    <h2>Stempelorte</h2>
-    ${places ? `<div class="list">${places}</div>` : '<p class="muted">Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.</p>'}
-    <button class="btn" onclick="placeSheet()">Stempelort hinzufügen</button>`;
+    <h2>${t('Einladen')}</h2>
+    <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">${t('Teile den Link per WhatsApp. Wer ihn öffnet, hat den Code schon eingetragen.')}</p>
+      <div class="row2"><button class="btn" onclick="shareCode()">${t('Link teilen')}</button><button class="btn" onclick="rotateCode()">${t('Neuer Code')}</button></div></div>
+    <h2>${t('Stempelorte')}</h2>
+    ${places ? `<div class="list">${places}</div>` : `<p class="muted">${t('Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.')}</p>`}
+    <button class="btn" onclick="placeSheet()">${t('Stempelort hinzufügen')}</button>`;
 }
 // Änderungen im Blick: geänderte/nachgetragene Stempel und neue Urlaubs-/Krankeinträge der letzten 7 Tage
 function changesHtml() {
-  const since = Date.now() - 7 * 864e5, name = uid => team.find(t => t.uid === uid)?.name || 'Ehemalig';
-  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${NAMES[s.type]} ${clock(s.at)}</b><span class="muted small">${s.deleted ? '<span class="tag red">gelöscht</span>' : s.manual ? '<span class="tag orange">nachgetragen</span>' : `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>`}${s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : ''}${editWhere(s) ? ' · 📱 ' + esc(editWhere(s)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
-  const ab = absences.filter(a => a.createdAt >= since && !a.deleted).map(a => ({ t: a.createdAt, html: `<button class="item" onclick="openMemberDay('${a.uid}', ${a.from})"><span class="t">${day(a.from)}</span><span class="grow"><b>${esc(name(a.uid))} · ${ABS[a.kind]}</b><span class="muted small">${a.to > a.from ? 'bis ' + day(a.to) + ' · ' : ''}${days(absenceDays([a], 0, Infinity).length)}${a.note ? ' · ' + esc(a.note) : ''}</span></span><span class="tag ${a.kind === 'krank' ? 'red' : 'blue'}">neu</span></button>` }));
-  const all = [...st, ...ab].sort((a, b) => b.t - a.t).slice(0, 15);
-  return `<h2>Änderungen, letzte 7 Tage</h2>${all.length ? `<div class="list">${all.map(x => x.html).join('')}</div>` : '<p class="muted small">Keine Änderungen. Alles wurde normal gestempelt.</p>'}`;
+  const since = Date.now() - 7 * 864e5, name = uid => team.find(x => x.uid === uid)?.name || t('Ehemalig');
+  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${nm(s.type)} ${clock(s.at)}</b><span class="muted small">${s.deleted ? `<span class="tag red">${t('gelöscht')}</span>` : s.manual ? `<span class="tag orange">${t('nachgetragen')}</span>` : `<span class="tag orange">${s.origAt ? t('geändert, vorher {c}', { c: clock(s.origAt) }) : t('geändert')}</span>`}${s.editedBy && s.editedBy !== s.uid ? ` <span class="tag">${t('vom Chef')}</span>` : ''}${editWhere(s) ? ' · 📱 ' + esc(editWhere(s)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
+  const abs = absences.filter(a => a.createdAt >= since && !a.deleted).map(a => ({ t: a.createdAt, html: `<button class="item" onclick="openMemberDay('${a.uid}', ${a.from})"><span class="t">${day(a.from)}</span><span class="grow"><b>${esc(name(a.uid))} · ${ab(a.kind)}</b><span class="muted small">${a.to > a.from ? t('bis {d}', { d: day(a.to) }) + ' · ' : ''}${daysL(absenceDays([a], 0, Infinity).length)}${a.note ? ' · ' + esc(a.note) : ''}</span></span><span class="tag ${a.kind === 'krank' ? 'red' : 'blue'}">${t('neu')}</span></button>` }));
+  const all = [...st, ...abs].sort((a, b) => b.t - a.t).slice(0, 15);
+  return `<h2>${t('Änderungen, letzte 7 Tage')}</h2>${all.length ? `<div class="list">${all.map(x => x.html).join('')}</div>` : `<p class="muted small">${t('Keine Änderungen. Alles wurde normal gestempelt.')}</p>`}`;
 }
-function openMemberDay(uid, t) { if (!team.some(m => m.uid === uid)) return; openMember(uid); view = { kind: 'tag', t }; render(); }
+function openMemberDay(uid, ms) { if (!team.some(m => m.uid === uid)) return; openMember(uid); view = { kind: 'tag', t: ms }; render(); }
 async function lockMonth() {
   const lk = lockMs(), next = range('monat', lk || range('monat', Date.now()).from - 1);
-  if (next.to > Date.now()) return toast('Der laufende Monat kann erst nach Monatsende abgeschlossen werden.', true);
-  if (!confirm(`${monthName(next.from)} abschließen? Danach kann niemand mehr Zeiten in diesem Monat ändern, nachtragen oder Urlaub eintragen.`)) return;
+  if (next.to > Date.now()) return toast(t('Der laufende Monat kann erst nach Monatsende abgeschlossen werden.'), true);
+  if (!confirm(t('{m} abschließen? Danach kann niemand mehr Zeiten in diesem Monat ändern, nachtragen oder Urlaub eintragen.', { m: monthName(next.from) }))) return;
   // lockStart = erster je abgeschlossener Monat, damit „wieder öffnen“ dort ganz aufhört statt ältere Monate zu sperren
   const upd = { lockedUntil: fromMs(next.to) };
   if (!firm.lockStart) upd.lockStart = fromMs(next.from);
-  try { await db.doc('firms/' + firm.id).update(upd); toast(monthName(next.from) + ' ist abgeschlossen'); } catch (e) { fail(e); }
+  try { await db.doc('firms/' + firm.id).update(upd); toast(t('{m} ist abgeschlossen', { m: monthName(next.from) })); } catch (e) { fail(e); }
 }
 async function unlockMonth() {
   const lk = lockMs(), back = range('monat', lk - 1), del = firebase.firestore.FieldValue.delete;
-  if (!confirm(`${monthName(back.from)} wieder öffnen? Dann können die Zeiten darin wieder geändert werden.`)) return;
+  if (!confirm(t('{m} wieder öffnen? Dann können die Zeiten darin wieder geändert werden.', { m: monthName(back.from) }))) return;
   const all = back.from <= (firm.lockStart?.toMillis?.() || 0);
-  try { await db.doc('firms/' + firm.id).update(all ? { lockedUntil: del(), lockStart: del() } : { lockedUntil: fromMs(back.from) }); toast(monthName(back.from) + ' ist wieder offen'); } catch (e) { fail(e); }
+  try { await db.doc('firms/' + firm.id).update(all ? { lockedUntil: del(), lockStart: del() } : { lockedUntil: fromMs(back.from) }); toast(t('{m} ist wieder offen', { m: monthName(back.from) })); } catch (e) { fail(e); }
 }
 function openMember(uid) {
-  const m = team.find(t => t.uid === uid);
+  const m = team.find(x => x.uid === uid);
   other = { uid, name: m.name, role: m.role, privacyAt: m.privacyAt?.toMillis?.() || null, stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
   view = { kind: 'woche', t: Date.now() };
@@ -743,71 +773,77 @@ function openMember(uid) {
 function closeMember(quiet) { if (other) other.unsub(); other = null; if (!quiet) render(); }
 async function toggleChef() {
   const role = other.role === 'chef' ? 'team' : 'chef';
-  if (!confirm(role === 'chef' ? `${other.name} zum Chef machen? Chefs sehen alle Zeiten und können sie ändern.` : `${other.name} die Chef-Rechte entziehen?`)) return;
+  if (!confirm(t(role === 'chef' ? '{n} zum Chef machen? Chefs sehen alle Zeiten und können sie ändern.' : '{n} die Chef-Rechte entziehen?', { n: other.name }))) return;
   try { await db.doc(`firms/${firm.id}/members/${other.uid}`).update({ role }); other.role = role; render(); } catch (e) { fail(e); }
 }
 async function removeMember() {
-  if (!confirm(`${other.name} aus der Firma entfernen? Die gestempelten Zeiten bleiben gespeichert.`)) return;
+  if (!confirm(t('{n} aus der Firma entfernen? Die gestempelten Zeiten bleiben gespeichert.', { n: other.name }))) return;
   try { await db.doc(`firms/${firm.id}/members/${other.uid}`).delete(); closeMember(); } catch (e) { fail(e); }
 }
 async function shareCode() {
-  const text = `Zeiterfassung ${firm.name}: Tipp auf den Link, melde dich an und tritt bei. ${location.origin + location.pathname}?code=${firm.code}`;
+  // Einladung in der Sprache des Chefs; der Link öffnet die App in der Sprache des Handys
+  const text = t('Zeiterfassung {f}: Tipp auf den Link, melde dich an und tritt bei. {u}', { f: firm.name, u: `${location.origin + location.pathname}?code=${firm.code}` });
   try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(text); toast('Einladung kopiert'); } catch { prompt('Einladung kopieren:', text); }
+  try { await navigator.clipboard.writeText(text); toast(t('Einladung kopiert')); } catch { prompt(t('Einladung kopieren:'), text); }
 }
 async function rotateCode() {
-  if (!confirm('Neuen Code erzeugen? Der alte Code funktioniert dann nicht mehr. Wer schon drin ist, bleibt drin.')) return;
+  if (!confirm(t('Neuen Code erzeugen? Der alte Code funktioniert dann nicht mehr. Wer schon drin ist, bleibt drin.'))) return;
   try {
     const code = await freeCode(), b = db.batch();
     b.set(db.doc('codes/' + code), { firm: firm.id });
     b.update(db.doc('firms/' + firm.id), { code });
     b.delete(db.doc('codes/' + firm.code));
-    await b.commit(); toast('Neuer Code: ' + code);
+    await b.commit(); toast(t('Neuer Code: {c}', { c: code }));
   } catch (e) { fail(e); }
 }
 function placeSheet() {
-  openSheet(`<h2>Stempelort hinzufügen</h2>
-    <label>Name<input id="pname" placeholder="z. B. Halle"></label>
-    <label>Koordinaten<input id="pcoord" placeholder="50.12345, 6.12345" autocomplete="off"></label>
-    <button class="btn" onclick="hereCoords()">📍 Meinen Standort übernehmen</button>
-    <p class="hint" id="pacc">Am einfachsten: In der Halle stehen und „Meinen Standort übernehmen“ tippen. Oder in Google Maps den Finger auf den Ort halten und die Zahlen kopieren.</p>
-    <label>Radius in Metern<input id="prad" type="number" value="150" min="30" max="2000" inputmode="numeric"></label>
-    <button class="btn primary" onclick="savePlace()">Speichern</button>`);
+  openSheet(`<h2>${t('Stempelort hinzufügen')}</h2>
+    <label>${t('Name')}<input id="pname" placeholder="${t('z. B. Halle')}"></label>
+    <label>${t('Koordinaten')}<input id="pcoord" placeholder="50.12345, 6.12345" autocomplete="off"></label>
+    <button class="btn" onclick="hereCoords()">📍 ${t('Meinen Standort übernehmen')}</button>
+    <p class="hint" id="pacc">${t('Am einfachsten: In der Halle stehen und „Meinen Standort übernehmen“ tippen. Oder in Google Maps den Finger auf den Ort halten und die Zahlen kopieren.')}</p>
+    <label>${t('Radius in Metern')}<input id="prad" type="number" value="150" min="30" max="2000" inputmode="numeric"></label>
+    <button class="btn primary" onclick="savePlace()">${t('Speichern')}</button>`);
 }
 async function hereCoords() {
-  $('#pacc').textContent = 'Suche Standort …';
-  try { const l = await locate(); $('#pcoord').value = `${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}`; $('#pacc').textContent = `Gefunden, Genauigkeit ± ${l.acc} m.` + (l.acc > 50 ? ' Für einen genaueren Wert kurz warten und nochmal tippen.' : ''); }
+  $('#pacc').textContent = t('Suche Standort …');
+  try { const l = await locate(); $('#pcoord').value = `${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}`; $('#pacc').textContent = t('Gefunden, Genauigkeit ± {a} m.', { a: l.acc }) + (l.acc > 50 ? ' ' + t('Für einen genaueren Wert kurz warten und nochmal tippen.') : ''); }
   catch (e) { $('#pacc').textContent = locErr(e); }
 }
 async function savePlace() {
   const name = $('#pname').value.trim(), m = $('#pcoord').value.match(/(-?\d+\.\d+)[,;\s]+(-?\d+\.\d+)/), r = Math.round(+$('#prad').value);
-  if (!name) return toast('Bitte einen Namen eintragen.', true);
-  if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) return toast('Koordinaten im Format 50.12345, 6.12345 eintragen.', true);
-  if (!(r >= 30 && r <= 2000)) return toast('Radius zwischen 30 und 2000 Metern.', true);
-  try { await db.doc('firms/' + firm.id).update({ places: [...(firm.places || []), { name, lat: +m[1], lng: +m[2], r }] }); closeSheet(); toast('Stempelort gespeichert'); }
+  if (!name) return toast(t('Bitte einen Namen eintragen.'), true);
+  if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) return toast(t('Koordinaten im Format 50.12345, 6.12345 eintragen.'), true);
+  if (!(r >= 30 && r <= 2000)) return toast(t('Radius zwischen 30 und 2000 Metern.'), true);
+  try { await db.doc('firms/' + firm.id).update({ places: [...(firm.places || []), { name, lat: +m[1], lng: +m[2], r }] }); closeSheet(); toast(t('Stempelort gespeichert')); }
   catch (e) { fail(e); }
 }
 async function delPlace(i) {
   const p = firm.places[i];
-  if (!confirm(`Stempelort „${p.name}“ entfernen?`)) return;
+  if (!confirm(t('Stempelort „{p}“ entfernen?', { p: p.name }))) return;
   try { await db.doc('firms/' + firm.id).update({ places: firm.places.filter((_, j) => j !== i) }); } catch (e) { fail(e); }
 }
 
-// ---------- Konto ----------
+// ---------- Konto: nach Themen gegliedert ----------
+const APP_VERSION = '17';
 function kontoHtml() {
-  return `<h1>Konto</h1>
-    <div class="list"><div class="item"><span class="grow"><b>${esc(myName())}</b><span class="muted small">${esc(me.email || '')}</span></span><button class="btn small" onclick="nameSheet()">Ändern</button></div></div>
-    <h2>Firma</h2>
-    <div class="list">${firms.map(f => `<button class="item" onclick="useFirm('${f.id}')"><span class="grow"><b>${esc(f.name)}</b><span class="muted small">${f.me.role === 'chef' ? 'Chef' : 'Mitarbeiter'}</span></span>${f.id === firm.id ? '<span class="tag green">aktiv</span>' : ''}</button>`).join('')}</div>
-    <button class="btn" onclick="openSheet(joinForm())">Weitere Firma beitreten oder anlegen</button>
-    <h2>Standort</h2>
-    <p class="muted small">Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst. Eine Ortung im Hintergrund gibt es nicht.</p>
-    <button class="btn" onclick="testLoc()">Standort prüfen</button>
-    <h2>&nbsp;</h2>
-    <button class="btn danger" onclick="logout()">Abmelden</button>`;
+  return `<h1>${t('Konto')}</h1>
+    <h2>${t('Profil')}</h2>
+    <div class="list"><div class="item"><span class="grow"><b>${esc(myName())}</b><span class="muted small">${esc(me.email || '')}</span></span><button class="btn small" onclick="nameSheet()">${t('Ändern')}</button></div></div>
+    <h2>${t('Sprache')}</h2>
+    ${langPicker()}
+    <h2>${t('Firma')}</h2>
+    <div class="list">${firms.map(f => `<button class="item" onclick="useFirm('${f.id}')"><span class="grow"><b>${esc(f.name)}</b><span class="muted small">${t(f.me.role === 'chef' ? 'Chef' : 'Mitarbeiter')}</span></span>${f.id === firm.id ? `<span class="tag green">${t('aktiv')}</span>` : ''}</button>`).join('')}</div>
+    <button class="btn" onclick="openSheet(joinForm())">${t('Weitere Firma beitreten oder anlegen')}</button>
+    <h2>${t('Standort und Datenschutz')}</h2>
+    <p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>
+    <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText())">${t('Datenschutz')}</button></div>
+    <h2>${t('App')}</h2>
+    <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
+    <p class="muted small center">${t('Zeiterfassung')} · ${t('Version {v}', { v: APP_VERSION })}</p>`;
 }
 function nameSheet() {
-  openSheet(`<h2>Name ändern</h2><label>Vor- und Nachname<input id="nname" value="${esc(myName())}" autocomplete="name"></label><button class="btn primary" onclick="saveName()">Speichern</button>`);
+  openSheet(`<h2>${t('Name ändern')}</h2><label>${t('Vor- und Nachname')}<input id="nname" value="${esc(myName())}" autocomplete="name"></label><button class="btn primary" onclick="saveName()">${t('Speichern')}</button>`);
 }
 async function saveName() {
   const name = $('#nname').value.trim();

@@ -153,3 +153,8 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
   /* Statusleiste der Home-Bildschirm-App hat immer weiße Schrift (black-translucent), darum dort ein dunkler Streifen */
   @media (display-mode: standalone) { body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #1c1c1e; z-index: 30; } }
 }
+
+/* Sprachwahl (Konto und Anmeldung) */
+.langs { margin: 8px 0; }
+.login .langs { max-width: 340px; margin: 0 auto 18px; }
+.langs button { font-size: 14px; }

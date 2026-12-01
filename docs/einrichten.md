@@ -47,6 +47,7 @@ Einladungslink öffnen (Code ist dann schon eingetragen) → am iPhone in Safari
 * **Lexware-Export (Chef)**: Team → „Lexware (CSV)“. Eine Zeile pro Schicht und pro Abwesenheitstag, Stunden als Dezimalzahl. In Lexware lohn+gehalt die Spalten im Import-Assistenten einmal zuordnen.
 * **GPS**: Ist das Signal ungenau, wartet die App bis zu 8 Sekunden auf einen besseren Wert.
 * **Hell/Dunkel**: Die App folgt der Einstellung des Handys.
+* **Sprachen**: Deutsch, Russisch, Ukrainisch. Anfangs wie das Handy eingestellt, umstellbar auf der Anmeldeseite und unter Konto → Sprache. PDF und CSV bleiben immer deutsch (Lohnbüro, Lexware). Neue Texte in `app.js` immer mit `t('…')` schreiben und in `i18n.js` übersetzen.
 * **PDF**: Zeiten → Tag/Woche/Monat → „PDF teilen“ öffnet das Teilen-Menü des Handys (WhatsApp, Telegram, Mail). Chef: Team → „Monat als PDF (alle)“.
 
 ## Grenzen
