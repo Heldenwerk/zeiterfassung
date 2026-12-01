@@ -166,3 +166,12 @@ a.btn { text-align: center; text-decoration: none; color: var(--text); }
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); display: grid; place-items: center; }
 .eye svg { width: 22px; height: 22px; }
+
+/* Prüfpunkte: grün alles normal, orange auffällig, rot gelöscht/nicht gestempelt */
+.dot.lv-ok { background: var(--go); }
+.dot.lv-warn { background: var(--pause); }
+.dot.lv-bad { background: var(--stop); }
+.rv.lv-ok { color: var(--go); }
+.rv.lv-warn { color: var(--pause); }
+.rv.lv-bad { color: var(--stop); }
+.legend { margin: 6px 2px 2px; }

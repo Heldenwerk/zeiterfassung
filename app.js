@@ -167,7 +167,7 @@ function useFirm(id) {
   subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
     subs.push(F.collection('members').onSnapshot(s => { team = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); }, fail));
-    subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 36 * 3600e3)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
+    subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 8 * 864e5)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
     subs.push(F.collection('stamps').where('editedAt', '>=', fromMs(Date.now() - 7 * 864e5)).onSnapshot(s => { changes = s.docs.map(toStamp); render(); }, fail));
   }
   if (tab === 'team' && !chef()) tab = 'stempeln';
@@ -472,7 +472,11 @@ function openDay(ms) { view = { kind: 'tag', t: ms }; render(); $('#app').scroll
 function zeitenHtml(list, who) {
   const r = range(view.kind, view.t), sh = shifts(list).filter(s => s.start >= r.from && s.start < r.to);
   const total = sh.reduce((n, s) => n + s.work, 0);
-  const ad = absenceDays(absences.filter(a => a.uid === (who ? who.uid : me.uid)), r.from, r.to), absText = absSummaryL(ad);
+  const myAbs = absences.filter(a => a.uid === (who ? who.uid : me.uid));
+  const ad = absenceDays(myAbs, r.from, r.to), absText = absSummaryL(ad);
+  // Prüfung nur, wenn der Chef einen Mitarbeiter ansieht
+  const rv = who ? review(list, myAbs, r.from, r.to, { joined: who.joined }) : null;
+  const dayLevel = k => rv ? rv.items.filter(i => dayStart(i.t) === k).reduce((m, i) => LEVEL[i.level] > LEVEL[m] ? i.level : m, 'ok') : null;
   let body;
   if (view.kind === 'tag') {
     const raw = list.filter(s => s.at >= r.from && s.at < r.to).sort((a, b) => a.at - b.at);
@@ -480,13 +484,14 @@ function zeitenHtml(list, who) {
     dayMap = { groups: mapGroups(raw), path: true };
     body = (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
       + (raw.length ? `${dayMap.groups.length ? `<div id="daymap" class="daymap" aria-label="${t('Karte mit den Stempelorten des Tages')}"></div>` : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">${t('Pause gesamt: {h}', { h: hmL(pause) })}</p>` : ''}`
-        : ad.length ? '' : `<p class="muted center">${t('Keine Stempel an diesem Tag.')}</p>`);
+        : ad.length ? '' : rv?.items.some(i => i.kind === 'missing') ? `<div class="list">${missRow(r.from)}</div>` : `<p class="muted center">${t('Keine Stempel an diesem Tag.')}</p>`);
   } else {
     const rows = new Map();
     const at = k => { if (!rows.has(k)) rows.set(k, { ss: [], ad: [] }); return rows.get(k); };
     for (const s of sh) at(dayStart(s.start)).ss.push(s);
     for (const a of ad) at(a.t).ad.push(a);
-    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list) : '') + x.ad.map(absRow).join('')).join('')}</div>` : `<p class="muted center">${t('Keine Zeiten in diesem Zeitraum.')}</p>`;
+    if (rv) for (const i of rv.items) if (i.kind === 'missing') at(i.t).miss = true;
+    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list, dayLevel(k)) : '') + x.ad.map(absRow).join('') + (x.miss ? missRow(k) : '')).join('')}</div>` : `<p class="muted center">${t('Keine Zeiten in diesem Zeitraum.')}</p>`;
   }
   const admin = who && who.uid !== me.uid ? `<h2>${t('Mitarbeiter')}</h2>
     <p class="muted small">${who.privacyAt ? t('Datenschutz-Hinweis bestätigt am {d} Uhr.', { d: dateTime(who.privacyAt) }) : t('Datenschutz-Hinweis noch nicht bestätigt.')}</p>
@@ -498,6 +503,7 @@ function zeitenHtml(list, who) {
     <div class="sum"><span class="muted">${t('Arbeitszeit')}</span><b>${hmL(total)}</b></div>
     ${absText ? `<p class="muted small abssum">${absText}</p>` : ''}
     ${locked(r.from) ? `<p class="muted small">🔒 ${t('Abgeschlossen, Änderungen nicht mehr möglich.')}</p>` : ''}
+    ${rv ? `<h2>${t('Auffälligkeiten')}</h2>${rv.items.length ? `<div class="list">${rv.items.map(reviewLine).join('')}</div>` : `<div class="list"><div class="item"><span class="dot lv-ok"></span><span class="grow"><b>${t('Alles in Ordnung')}</b><span class="muted small">${t('In diesem Zeitraum wurde normal gestempelt.')}</span></span></div></div>`}<h2>${t('Zeiten')}</h2>` : ''}
     ${body}
     <div class="row2"><button class="btn" onclick="addSheet()">${t('Zeit nachtragen')}</button><button class="btn" onclick="exportPdf()">${t('PDF teilen')}</button></div>
     <button class="btn" onclick="absSheet()">${t('Urlaub oder krank eintragen')}</button>
@@ -545,11 +551,14 @@ async function delAbs(id) {
   try { await db.doc(`firms/${firm.id}/absences/${id}`).update({ deleted: true, deletedBy: me.uid, deletedAt: TS() }); closeSheet(); toast(t('Entfernt')); }
   catch (e) { fail(e); }
 }
-function dayRow(k, ss, list) {
+function missRow(k) {
+  return `<button class="item" onclick="openDay(${k})"><span class="dot lv-bad"></span><span class="t">${day(k)}</span><span class="grow"><b>${t('Nicht gestempelt')}</b></span></button>`;
+}
+function dayRow(k, ss, list, lvl) {
   const work = ss.reduce((n, s) => n + s.work, 0), pause = ss.reduce((n, s) => n + s.pause, 0);
   const edited = list.some(x => x.edited && dayStart(x.at) === k), missing = ss.some(s => s.unclosed);
   const times = ss.map(s => `${clock(s.start)}–${s.running ? t('läuft') : s.unclosed ? '?' : clock(s.end)}`).join(', ');
-  return `<button class="item" onclick="openDay(${k})"><span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">${t('Pause {h}', { h: hmL(pause) })}${edited ? ` <span class="tag orange">${t('geändert')}</span>` : ''}${missing ? ` <span class="tag red">${t('Feierabend fehlt')}</span>` : ''}</span></span><b>${hmL(work)}</b></button>`;
+  return `<button class="item" onclick="openDay(${k})">${lvl ? `<span class="dot lv-${lvl}"></span>` : ''}<span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">${t('Pause {h}', { h: hmL(pause) })}${edited ? ` <span class="tag orange">${t('geändert')}</span>` : ''}${missing ? ` <span class="tag red">${t('Feierabend fehlt')}</span>` : ''}</span></span><b>${hmL(work)}</b></button>`;
 }
 
 // Bearbeiten: Jede Änderung setzt edited = true und behält die Originalzeit (firestore.rules erzwingt das)
@@ -713,17 +722,41 @@ async function exportAllLoad() {
   } catch (e) { fail(e); $('#xout').innerHTML = ''; }
 }
 
+// ---------- Prüfung (nur Chef): grün = alles normal, orange = nachgetragen/geändert/ohne Ort, rot = gelöscht/nicht gestempelt ----------
+const memberStamps = uid => { const m = new Map(); [...teamStamps, ...changes].filter(x => x.uid === uid).forEach(x => m.set(x.id, x)); return [...m.values()]; };
+const joinedMs = m => m?.joined?.toMillis?.() || 0;
+const week7 = () => ({ from: dayStart(Date.now() - 6 * 864e5), to: range('tag', Date.now()).to });
+const REVIEW_TEXT = { deleted: '{n}× gelöscht', missing: '{n}× nicht gestempelt', manual: '{n}× nachgetragen', edited: '{n}× geändert', unclosed: '{n}× Feierabend fehlt', noloc: '{n}× ohne Standort', outside: '{n}× außerhalb' };
+const reviewSummary = items => Object.keys(REVIEW_TEXT).map(k => [k, items.filter(i => i.kind === k).length]).filter(([, n]) => n).map(([k, n]) => t(REVIEW_TEXT[k], { n })).join(' · ');
+function reviewLine(i) {
+  const s = i.s, at = s ? `${nm(s.type)} ${clock(s.at)}` : '';
+  const txt = {
+    deleted: () => t('{s} gelöscht', { s: at }),
+    manual: () => t('{s} nachgetragen', { s: at }),
+    edited: () => s.origAt ? t('{s} geändert, vorher {c}', { s: at, c: clock(s.origAt) }) : t('{s} geändert', { s: at }),
+    noloc: () => t('{s} ohne Standort', { s: at }),
+    outside: () => t('{s} außerhalb, {d}', { s: at, d: dist(s.dist) }),
+    unclosed: () => t('Feierabend fehlt'),
+    missing: () => t('Nicht gestempelt'),
+  }[i.kind]();
+  const extra = [s && editWhere(s) ? '📱 ' + esc(editWhere(s)) : '', s?.editedBy && s.editedBy !== s.uid ? t('vom Chef') : '', s?.note ? esc(s.note) : ''].filter(Boolean).join(' · ');
+  return `<button class="item" onclick="openDay(${dayStart(i.t)})"><span class="dot lv-${i.level}" aria-label="${t(i.level === 'bad' ? 'rot' : 'orange')}"></span><span class="t">${day(i.t)}</span><span class="grow"><b>${esc(txt)}</b>${extra ? `<span class="muted small">${extra}</span>` : ''}</span></button>`;
+}
+
 // ---------- Team (nur Chef) ----------
 function teamHtml() {
   if (other) return zeitenHtml(other.stamps, other);
   const t0 = range('tag', Date.now()).from;
+  const w7 = week7();
   const rows = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => {
     const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine);
+    const rv = review(memberStamps(m.uid), absences.filter(a => a.uid === m.uid), w7.from, w7.to, { joined: joinedMs(m) });
+    const sum = rv.items.length ? reviewSummary(rv.items) : t('alles in Ordnung');
     const today = shifts(mine).filter(s => s.start >= t0).reduce((n, s) => n + s.work, 0);
     const last = mine.filter(s => !s.deleted).sort((a, b) => b.at - a.at)[0];
     const txt = state === 'arbeit' ? t('arbeitet seit {c}', { c: clock(shift.start) }) : state === 'pause' ? t('in Pause') : last?.type === 'ende' && last.at >= t0 ? t('Feierabend {c}', { c: clock(last.at) }) : t('nicht eingestempelt');
     const where = shift ? placeText(shift.stamps[0]) : '';
-    return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot ${state}" aria-hidden="true"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ` <span class="tag">${t('Chef')}</span>` : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span></span><b>${hmL(today)}</b></button>`;
+    return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot lv-${rv.level}" aria-label="${t({ ok: 'grün', warn: 'orange', bad: 'rot' }[rv.level])}"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ` <span class="tag">${t('Chef')}</span>` : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span><span class="small rv lv-${rv.level}">${sum}</span></span><b>${hmL(today)}</b></button>`;
   }).join('');
   const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">${t('Radius {r} m', { r: p.r })} · <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('Karte')}</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${t('{p} entfernen', { p: esc(p.name) })}">✕</button></div>`).join('');
   // Teamkarte: alle Stempel von heute, Etikett mit Vorname
@@ -734,9 +767,9 @@ function teamHtml() {
   const lk = lockMs(), cur = range('monat', Date.now()).from, next = range('monat', lk || cur - 1);
   return `<h1>${t('Team')}</h1>
     <div class="list">${rows || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
+    <p class="muted small legend">${t('Punkt = letzte 7 Tage: grün alles normal, orange nachgetragen, geändert oder ohne Standort, rot gelöscht oder nicht gestempelt.')}</p>
     <button class="btn primary" onclick="inviteSheet()">＋ ${t('Mitarbeiter einladen')}</button>
     ${todayLoc.length ? `<h2>${t('Heute auf der Karte')}</h2><div id="daymap" class="daymap" aria-label="${t('Karte mit allen Stempeln des Teams von heute')}"></div>` : ''}
-    ${changesHtml()}
     <h2>${t('Abrechnung')}</h2>
     <div class="row2"><button class="btn" onclick="exportAllSheet('pdf')">${t('Monat als PDF')}</button><button class="btn" onclick="exportAllSheet('csv')">${t('Lexware (CSV)')}</button></div>
     <div class="box">
@@ -751,15 +784,6 @@ function teamHtml() {
     ${places ? `<div class="list">${places}</div>` : `<p class="muted">${t('Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.')}</p>`}
     <button class="btn" onclick="placeSheet()">${t('Stempelort hinzufügen')}</button>`;
 }
-// Änderungen im Blick: geänderte/nachgetragene Stempel und neue Urlaubs-/Krankeinträge der letzten 7 Tage
-function changesHtml() {
-  const since = Date.now() - 7 * 864e5, name = uid => team.find(x => x.uid === uid)?.name || t('Ehemalig');
-  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${nm(s.type)} ${clock(s.at)}</b><span class="muted small">${s.deleted ? `<span class="tag red">${t('gelöscht')}</span>` : s.manual ? `<span class="tag orange">${t('nachgetragen')}</span>` : `<span class="tag orange">${s.origAt ? t('geändert, vorher {c}', { c: clock(s.origAt) }) : t('geändert')}</span>`}${s.editedBy && s.editedBy !== s.uid ? ` <span class="tag">${t('vom Chef')}</span>` : ''}${editWhere(s) ? ' · 📱 ' + esc(editWhere(s)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
-  const abs = absences.filter(a => a.createdAt >= since && !a.deleted).map(a => ({ t: a.createdAt, html: `<button class="item" onclick="openMemberDay('${a.uid}', ${a.from})"><span class="t">${day(a.from)}</span><span class="grow"><b>${esc(name(a.uid))} · ${ab(a.kind)}</b><span class="muted small">${a.to > a.from ? t('bis {d}', { d: day(a.to) }) + ' · ' : ''}${daysL(absenceDays([a], 0, Infinity).length)}${a.note ? ' · ' + esc(a.note) : ''}</span></span><span class="tag ${a.kind === 'krank' ? 'red' : 'blue'}">${t('neu')}</span></button>` }));
-  const all = [...st, ...abs].sort((a, b) => b.t - a.t).slice(0, 15);
-  return `<h2>${t('Änderungen, letzte 7 Tage')}</h2>${all.length ? `<div class="list">${all.map(x => x.html).join('')}</div>` : `<p class="muted small">${t('Keine Änderungen. Alles wurde normal gestempelt.')}</p>`}`;
-}
-function openMemberDay(uid, ms) { if (!team.some(m => m.uid === uid)) return; openMember(uid); view = { kind: 'tag', t: ms }; render(); }
 async function lockMonth() {
   const lk = lockMs(), next = range('monat', lk || range('monat', Date.now()).from - 1);
   if (next.to > Date.now()) return toast(t('Der laufende Monat kann erst nach Monatsende abgeschlossen werden.'), true);
@@ -777,7 +801,7 @@ async function unlockMonth() {
 }
 function openMember(uid) {
   const m = team.find(x => x.uid === uid);
-  other = { uid, name: m.name, role: m.role, privacyAt: m.privacyAt?.toMillis?.() || null, stamps: [], unsub: () => {} };
+  other = { uid, name: m.name, role: m.role, privacyAt: m.privacyAt?.toMillis?.() || null, joined: joinedMs(m), stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
   view = { kind: 'woche', t: Date.now() };
   render(); $('#app').scrollTop = 0;
@@ -850,7 +874,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 function kontoHtml() {
   return `<h1>${t('Konto')}</h1>
     <h2>${t('Profil')}</h2>

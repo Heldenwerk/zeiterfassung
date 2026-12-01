@@ -114,6 +114,35 @@ const days = n => n === 1 ? '1 Tag' : n + ' Tage';
 // „Urlaub 3 Tage · Krank 1 Tag“
 const absSummary = ad => Object.keys(ABS).map(k => [k, ad.filter(d => d.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${ABS[k]} ${days(n)}`).join(' · ');
 
+// Prüfung für den Chef: Was ist im Zeitraum [from, to) auffällig?
+// bad (rot): gelöscht oder Arbeitstag Mo–Fr ganz ohne Stempel (Urlaub/Krank, heute und Tage vor dem Beitritt zählen nicht)
+// warn (orange): nachgetragen, geändert, Feierabend fehlt, ohne Standort oder außerhalb des Stempelorts gestempelt
+const LEVEL = { ok: 0, warn: 1, bad: 2 };
+function review(stamps, abs, from, to, { now = Date.now(), joined = 0 } = {}) {
+  const items = [], inR = t => t >= from && t < to;
+  for (const s of stamps) {
+    // auch ältere Stempel, die im Zeitraum geändert oder gelöscht wurden
+    if (!inR(s.at) && !(s.editedAt && inR(s.editedAt))) continue;
+    if (s.deleted) { items.push({ t: s.at, level: 'bad', kind: 'deleted', s }); continue; }
+    if (s.manual) items.push({ t: s.at, level: 'warn', kind: 'manual', s });
+    else {
+      if (s.edited) items.push({ t: s.at, level: 'warn', kind: 'edited', s });
+      if (!s.loc) items.push({ t: s.at, level: 'warn', kind: 'noloc', s });
+      else if (s.dist != null && !s.place) items.push({ t: s.at, level: 'warn', kind: 'outside', s });
+    }
+  }
+  for (const sh of shifts(stamps, now)) if (inR(sh.start) && (sh.unclosed || sh.stale)) items.push({ t: sh.start, level: 'warn', kind: 'unclosed' });
+  const absent = new Set(absenceDays(abs, from, to).map(d => d.t));
+  const worked = new Set(stamps.filter(s => !s.deleted).map(s => dayStart(s.at)));
+  const today = dayStart(now);
+  for (let d = Math.max(from, joined ? dayStart(joined) : 0); d < to && d < today; d = dayStart(d + 36 * 3600e3)) {
+    const wd = new Date(d).getDay();
+    if (wd !== 0 && wd !== 6 && !absent.has(d) && !worked.has(d)) items.push({ t: d, level: 'bad', kind: 'missing' });
+  }
+  items.sort((a, b) => a.t - b.t);
+  return { level: items.reduce((m, i) => LEVEL[i.level] > LEVEL[m] ? i.level : m, 'ok'), items };
+}
+
 // Lexware/Excel: Dezimalstunden mit Komma, Felder mit ; oder " in Anführungszeichen
 const hours = ms => (Math.round(ms / 36e3) / 100).toFixed(2).replace('.', ',');
 const csvCell = v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
@@ -125,4 +154,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, absenceDays, absSummary, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };

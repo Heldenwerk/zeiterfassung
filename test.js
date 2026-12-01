@@ -67,4 +67,25 @@ assert.strictEqual(L.absenceDays([{ kind: 'urlaub', from: D(23, 9), to: D(27, 9)
 assert.strictEqual(L.hours(8.25 * 3600e3), '8,25');
 assert.strictEqual(L.csvLine(['Max; Muster', 'a"b', 3]), '"Max; Muster";"a""b";3');
 
+// Prüfung: Woche Mo 30.11. bis So 06.12.2026, „jetzt“ = Fr 04.12. 18:00
+const W = L.range('woche', D(2)), NOW = new Date(2026, 11, 4, 18).getTime();
+const hl2 = { lat: 50.8, lng: 6.1, acc: 10 };
+const ok = (day, extra = {}) => [st('start', 7, 0, day, { loc: hl2, place: 'Halle', dist: 5, ...extra }), st('ende', 16, 0, day, { loc: hl2, place: 'Halle', dist: 5 })];
+const q = (stamps, abs = [], o = {}) => L.review(stamps, abs, W.from, W.to, { now: NOW, ...o });
+// Mo 30.11. Urlaub, Di–Do normal gestempelt → grün; Fr (heute) zählt noch nicht
+const base = [...ok(1), ...ok(2), ...ok(3)];
+assert.strictEqual(q(base, [{ kind: 'urlaub', from: D(30, 10), to: D(30, 10) }]).level, 'ok');
+// ohne Urlaub fehlt Montag → rot
+assert.deepStrictEqual(q(base).items.map(i => i.kind), ['missing']);
+// vor dem Beitritt fehlt nichts
+assert.strictEqual(q(base, [], { joined: D(1) }).level, 'ok');
+// nachgetragen → orange
+assert.strictEqual(q([...ok(1, { manual: true, edited: true }), ...ok(2), ...ok(3)], [], { joined: D(1) }).level, 'warn');
+// Pause ohne Standort → orange, Pause außerhalb (dist ohne place) → orange
+assert.deepStrictEqual(q([...base, st('pause', 12, 0, 2), st('weiter', 12, 30, 2, { loc: hl2, dist: 6100 })], [], { joined: D(1) }).items.map(i => i.kind), ['noloc', 'outside']);
+// Feierabend vergessen → orange
+assert.deepStrictEqual(q([...ok(1), ...ok(2), st('start', 7, 0, 3, { loc: hl2, place: 'Halle', dist: 5 }), st('start', 7, 0, 4, { loc: hl2, place: 'Halle', dist: 5 })], [], { joined: D(1) }).items.map(i => i.kind), ['unclosed']);
+// gelöscht → rot, auch wenn sonst alles stimmt
+assert.strictEqual(q([...base, st('pause', 9, 0, 2, { loc: hl2, place: 'Halle', dist: 5, deleted: true, edited: true })], [], { joined: D(1) }).level, 'bad');
+
 console.log('Alle Tests grün');

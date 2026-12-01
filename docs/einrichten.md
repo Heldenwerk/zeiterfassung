@@ -42,7 +42,7 @@ Einladungslink öffnen (Code ist dann schon eingetragen) → am iPhone in Safari
 * **Rückgängig**: Nach jedem Stempel 10 Sekunden lang „Rückgängig“ im Hinweis oben. Danach nur noch über Ändern (markiert).
 * **Urlaub / Krank**: Zeiten → „Urlaub oder krank eintragen“. Jeder trägt selbst ein, der Chef sieht es. Gezählt werden Mo bis Fr. Entfernen ist nur ein Markieren.
 * **Datenschutz-Hinweis**: Beim ersten Öffnen einer Firma bestätigt jeder kurz, dass beim Stempeln Zeit und Standort gespeichert werden. Der Chef sieht beim Mitarbeiter, wann bestätigt wurde.
-* **Team (Chef)**: Teamkarte mit allen Stempeln von heute, Liste aller Änderungen und Urlaubs-/Krankeinträge der letzten 7 Tage.
+* **Team (Chef)**: Jeder Mitarbeiter hat einen Punkt für die letzten 7 Tage: grün alles normal, orange nachgetragen, geändert, Feierabend fehlt, ohne Standort oder außerhalb des Stempelorts, rot gelöscht oder ein Arbeitstag (Mo bis Fr) ohne Stempel. Urlaub/Krank und Tage vor dem Beitritt zählen nicht als fehlend, Feiertage kennt die App noch nicht. Beim Mitarbeiter: Tag/Woche/Monat mit „Auffälligkeiten“ und Punkt an jedem Tag. Dazu die Teamkarte mit allen Stempeln von heute.
 * **Monatsabschluss (Chef)**: Team → Abrechnung → „November abschließen“. Danach kann niemand mehr in dem Monat ändern, nachtragen oder Urlaub eintragen (erzwingen die Regeln). „Wieder öffnen“ hebt den letzten Abschluss auf.
 * **Lexware-Export (Chef)**: Team → „Lexware (CSV)“. Eine Zeile pro Schicht und pro Abwesenheitstag, Stunden als Dezimalzahl. In Lexware lohn+gehalt die Spalten im Import-Assistenten einmal zuordnen.
 * **GPS**: Ist das Signal ungenau, wartet die App bis zu 8 Sekunden auf einen besseren Wert.
