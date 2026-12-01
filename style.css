@@ -86,6 +86,17 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 .code { font-size: 36px; font-weight: 700; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; }
 .codein { text-align: center; font-size: 28px; letter-spacing: .3em; text-transform: uppercase; }
 
+/* Tageskarte */
+.daymap { height: 240px; border-radius: 16px; overflow: hidden; margin: 8px 0; background: var(--card); z-index: 0; }
+.daymap .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }  /* helle OSM-Karte dunkel passend zur App */
+.pin span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 3px 8px; border-radius: 99px; font: 600 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; color: #fff; background: var(--go); box-shadow: 0 0 0 2px var(--bg), 0 2px 8px rgba(0, 0, 0, .5); }
+.pin .pause { background: var(--pause); }
+.pin .ende { background: var(--stop); }
+.daymap .leaflet-popup-content-wrapper, .daymap .leaflet-popup-tip { background: var(--sheet); color: var(--text); }
+.daymap .leaflet-popup-content { font-size: 14px; line-height: 1.5; }
+.daymap .leaflet-control-attribution { background: rgba(0, 0, 0, .5); color: var(--muted); font-size: 10px; }
+.daymap .leaflet-control-attribution a { color: var(--muted); }
+
 /* Zeiten */
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; background: var(--card); border-radius: 12px; padding: 3px; }
 .seg button { border: 0; background: none; min-height: 38px; border-radius: 9px; font-weight: 600; color: var(--muted); }

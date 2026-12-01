@@ -49,4 +49,10 @@ assert.strictEqual(L.placeCheck({ lat: 50.8, lng: 6.1 }, []), null);
 // schlechtes GPS (± 1 km) wird höchstens bis 100 m verziehen
 assert.strictEqual(L.placeCheck({ lat: 50.803, lng: 6.1, acc: 1000 }, [halle]).ok, false);
 
+// Tageskarte: Start + Feierabend in der Halle = ein Punkt, Baustelle eigener Punkt, ohne Standort / gelöscht fehlt
+const hl = { lat: 50.8, lng: 6.1 }, bau = { lat: 50.81, lng: 6.12 };
+const g = L.mapGroups([st('ende', 16, 0, 1, { loc: { lat: 50.8002, lng: 6.1 } }), st('start', 7, 0, 1, { loc: hl }), st('pause', 12, 0, 1, { loc: bau }),
+  st('weiter', 12, 30, 1), st('pause', 13, 0, 1, { loc: bau, deleted: true })]);
+assert.deepStrictEqual(g.map(x => x.items.map(i => i.type)), [['start', 'ende'], ['pause']]);
+
 console.log('Alle Tests grün');

@@ -206,6 +206,33 @@ function render() {
   tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
   tabs.querySelector('[data-tab=team]').hidden = !chef();
   $('#app').innerHTML = tab === 'stempeln' ? stempelnHtml() : tab === 'zeiten' ? zeitenHtml(stamps) : tab === 'team' ? teamHtml() : kontoHtml();
+  if ($('#daymap')) drawDayMap(dayMap);
+}
+
+// ---------- Tageskarte: nur die Stempelpunkte, keine Ortung dazwischen ----------
+let dayMap = [], leaflet = null;
+const loadLeaflet = () => leaflet ||= new Promise((ok, no) => {
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+  document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${base}leaflet.min.css">`);
+  const s = document.createElement('script');
+  s.src = base + 'leaflet.min.js'; s.onload = ok; s.onerror = () => { leaflet = null; no(); };
+  document.head.append(s);
+});
+async function drawDayMap(groups) {
+  try { await loadLeaflet(); } catch { $('#daymap')?.remove(); return; }
+  const el = $('#daymap');
+  if (!el || el._map) return;
+  // Am Handy nur mit zwei Fingern zoomen/schieben, sonst bleibt man beim Scrollen in der Karte hängen
+  const map = el._map = L.map(el, { zoomControl: false, dragging: !L.Browser.mobile, tap: false });
+  // shortcut: freie OSM-Kacheln (Fair Use, reicht für zwei kleine Firmen); bei viel Last eigenen Kachel-Anbieter mit Schlüssel nehmen
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  const ll = groups.map(g => [g.lat, g.lng]);
+  // Weg in zeitlicher Reihenfolge (Luftlinie zwischen den Stempeln, nicht die echte Strecke)
+  const path = groups.flatMap(g => g.items.map(s => ({ s, p: [g.lat, g.lng] }))).sort((a, b) => a.s.at - b.s.at).map(x => x.p);
+  if (ll.length > 1) L.polyline(path, { color: '#0a84ff', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(map);
+  groups.forEach((g, i) => L.marker(ll[i], { icon: L.divIcon({ className: 'pin', iconSize: [0, 0], html: `<span class="${g.items[0].type}">${g.items.map(s => clock(s.at)).join(' · ')}</span>` }) })
+    .bindPopup(g.items.map(s => `<b>${clock(s.at)}</b> ${NAMES[s.type]}${s.place ? ' · ' + esc(s.place) : ''}`).join('<br>') + `<br><a href="${mapUrl(g)}" target="_blank" rel="noopener">In Google Maps öffnen</a>`).addTo(map));
+  map.fitBounds(ll, { padding: [40, 40], maxZoom: 16 });
 }
 function tick() {
   const el = tab === 'stempeln' && $('#timer');
@@ -329,7 +356,8 @@ function zeitenHtml(list, who) {
   if (view.kind === 'tag') {
     const raw = list.filter(s => s.at >= r.from && s.at < r.to).sort((a, b) => a.at - b.at);
     const pause = sh.reduce((n, s) => n + s.pause, 0);
-    body = raw.length ? `<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">Pause gesamt: ${hm(pause)}</p>` : ''}` : '<p class="muted center">Keine Stempel an diesem Tag.</p>';
+    dayMap = mapGroups(raw);
+    body = raw.length ? `${dayMap.length ? '<div id="daymap" class="daymap" aria-label="Karte mit den Stempelorten des Tages"></div>' : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">Pause gesamt: ${hm(pause)}</p>` : ''}` : '<p class="muted center">Keine Stempel an diesem Tag.</p>';
   } else {
     const days = new Map();
     for (const s of sh) { const k = dayStart(s.start); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }

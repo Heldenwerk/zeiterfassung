@@ -77,6 +77,15 @@ function meters(a, b) {   // Luftlinie in Metern
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+// Tageskarte: Stempel mit Standort zeitlich sortiert, nahe beieinander (≤ near m) landen auf einem Punkt
+function mapGroups(stamps, near = 50) {
+  const groups = [];
+  for (const s of stamps.filter(s => s.loc && !s.deleted).sort((a, b) => a.at - b.at)) {
+    const g = groups.find(g => meters(g, s.loc) <= near);
+    if (g) g.items.push(s); else groups.push({ lat: s.loc.lat, lng: s.loc.lng, items: [s] });
+  }
+  return groups;
+}
 // Nächster Stempelort zu loc { lat, lng, acc }. ok = im Radius; GPS-Ungenauigkeit wird bis 100 m verziehen.
 function placeCheck(loc, places) {
   let best = null;
@@ -94,4 +103,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hm, timer, dist };
