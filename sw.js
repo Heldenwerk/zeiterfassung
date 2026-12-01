@@ -1,5 +1,5 @@
 // Netz zuerst, bei fehlendem Netz die letzte Version aus dem Speicher. Stempeln selbst geht nur online.
-const CACHE = 'zeit-v12';
+const CACHE = 'zeit-v13';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
