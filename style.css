@@ -161,3 +161,8 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 /* Einladen: Links sehen aus wie Knöpfe, Link gut lesbar */
 a.btn { text-align: center; text-decoration: none; color: var(--text); }
 .invite { font-size: 14px; word-break: break-all; color: var(--muted); margin: 10px 0; }
+/* Passwortfeld mit Auge */
+.pw { position: relative; }
+.pw input { padding-right: 52px; }
+.eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); display: grid; place-items: center; }
+.eye svg { width: 22px; height: 22px; }

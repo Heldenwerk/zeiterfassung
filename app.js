@@ -87,13 +87,24 @@ function renderLogin(mode = 'login') {
     <div class="or">${t('oder mit E-Mail')}</div>
     ${neu ? `<input id="lname" placeholder="${t('Vor- und Nachname')}" autocomplete="name">` : ''}
     <input id="lmail" type="email" placeholder="${t('E-Mail')}" autocomplete="email">
-    <input id="lpass" type="password" placeholder="${t('Passwort')}" autocomplete="${neu ? 'new-password' : 'current-password'}">
+    <div class="pw"><input id="lpass" type="password" placeholder="${t('Passwort')}" autocomplete="${neu ? 'new-password' : 'current-password'}"><button type="button" class="eye" onclick="togglePw()" aria-pressed="false" aria-label="${t('Passwort anzeigen')}">${EYE}</button></div>
     <p id="lerr" class="err" role="alert"></p>
     <button class="btn primary" onclick="${neu ? 'signup()' : 'login()'}">${neu ? t('Konto anlegen') : t('Anmelden')}</button>
     <button class="link" onclick="renderLogin('${neu ? 'login' : 'neu'}')">${neu ? t('Ich habe schon ein Konto') : t('Neu hier? Konto anlegen')}</button>
     ${neu ? '' : `<button class="link" onclick="resetPw()">${t('Passwort vergessen')}</button>`}
     ${standalone ? '' : `<p class="hint">${t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.')}</p>`}
   </div>`;
+}
+// Auge im Passwortfeld: Passwort sichtbar machen und wieder verbergen
+const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.6 4.9-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function togglePw() {
+  const i = $('#lpass'), b = $('.eye'), show = i.type === 'password';
+  i.type = show ? 'text' : 'password';
+  b.innerHTML = show ? EYE_OFF : EYE;
+  b.setAttribute('aria-pressed', show);
+  b.setAttribute('aria-label', t(show ? 'Passwort verbergen' : 'Passwort anzeigen'));
+  i.focus();
 }
 async function oauth(kind) {
   const p = kind === 'apple' ? new firebase.auth.OAuthProvider('apple.com') : new firebase.auth.GoogleAuthProvider();
@@ -839,7 +850,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '18';
+const APP_VERSION = '19';
 function kontoHtml() {
   return `<h1>${t('Konto')}</h1>
     <h2>${t('Profil')}</h2>
