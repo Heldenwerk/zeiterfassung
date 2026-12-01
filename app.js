@@ -232,7 +232,7 @@ const locErr = e => e.code === 1
   ? 'Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.'
   : 'Standort nicht gefunden. Geh kurz ins Freie oder versuch es gleich nochmal.';
 async function checkLocPermission() {
-  try { locState = (await navigator.permissions.query({ name: 'geolocation' })).state; }
+  try { const p = await navigator.permissions.query({ name: 'geolocation' }); locState = p.state; p.onchange = () => { locState = p.state; render(); }; }
   catch { locState = ls('locok') ? 'granted' : 'prompt'; }
   render();
 }
@@ -255,11 +255,12 @@ async function stamp(type) {
   if (!navigator.onLine) return toast('Keine Internetverbindung. Stempeln geht nur online, damit die Uhrzeit stimmt.', true);
   busy = true; document.querySelectorAll('.big').forEach(b => { b.disabled = true; });
   try {
-    const places = firm.places || [], strict = places.length > 0 && (type === 'start' || type === 'ende');
+    // Start und Feierabend nur mit Standort, damit der Chef den Ort immer sieht; Stempelorte prüfen nur, wenn welche eingetragen sind
+    const places = firm.places || [], strict = type === 'start' || type === 'ende';
     let loc = null;
     try { loc = await locate(); } catch (e) { if (strict) throw new Error(locErr(e)); }
     const chk = loc && placeCheck(loc, places);
-    if (strict && !chk.ok) throw new Error(`Du bist ${dist(chk.dist)} von ${chk.place.name} entfernt. ${NAMES[type]} geht nur vor Ort.` + (loc.acc > 100 ? ' Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.' : ''));
+    if (strict && chk && !chk.ok) throw new Error(`Du bist ${dist(chk.dist)} von ${chk.place.name} entfernt. ${NAMES[type]} geht nur vor Ort.` + (loc.acc > 100 ? ' Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.' : ''));
     // at = Serverzeit, damit niemand die Handyuhr verstellen kann (firestore.rules prüft das)
     await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
     if (navigator.vibrate) navigator.vibrate(30);

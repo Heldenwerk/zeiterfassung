@@ -35,7 +35,7 @@ App-Link öffnen → am iPhone in Safari „Teilen → Zum Home-Bildschirm“, a
 ## Wie es funktioniert
 
 * **Stempeln**: Start, Pause, Weiter, Feierabend. Die Uhrzeit kommt immer vom Server, nicht vom Handy.
-* **Stempelorte**: Sind Orte eingetragen, gehen Start und Feierabend nur im Radius. Pause geht überall. Ohne Ort kann überall gestempelt werden.
+* **Stempelorte**: Sind Orte eingetragen, gehen Start und Feierabend nur im Radius. Pause geht überall. Ohne Ort kann überall gestempelt werden. Für Start und Feierabend braucht die App immer den Standort, Pause und Weiter gehen auch ohne.
 * **Standort** wird nur im Moment des Stempelns abgefragt und gespeichert. Keine Ortung im Hintergrund (geht mit einer Web-App auch gar nicht).
 * **Ändern / Nachtragen**: Jeder kann seine Zeiten ändern. Jede Änderung wird markiert („geändert, vorher 06:03“ bzw. „nachgetragen“), die Originalzeit bleibt gespeichert. Löschen ist nur ein Markieren. Das erzwingen die Firestore-Regeln, nicht nur die App.
 * **PDF**: Zeiten → Tag/Woche/Monat → „PDF teilen“ öffnet das Teilen-Menü des Handys (WhatsApp, Telegram, Mail). Chef: Team → „Monat als PDF (alle)“.
