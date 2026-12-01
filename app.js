@@ -197,7 +197,7 @@ async function createFirm() {
 function setTab(t) {
   if (other && t !== 'team') closeMember(true);
   if (t === 'zeiten' && tab !== 'zeiten') view = { kind: 'tag', t: Date.now() };
-  tab = t; render(); scrollTo(0, 0);
+  tab = t; render(); $('#app').scrollTop = 0;
 }
 function render() {
   if (!firm) return;
@@ -320,7 +320,7 @@ function rangeLabel(kind, r) {
 }
 function setKind(k) { view.kind = k; render(); }
 function move(n) { view.t = moveRange(view.kind, view.t, n); render(); }
-function openDay(t) { view = { kind: 'tag', t }; render(); scrollTo(0, 0); }
+function openDay(t) { view = { kind: 'tag', t }; render(); $('#app').scrollTop = 0; }
 
 function zeitenHtml(list, who) {
   const r = range(view.kind, view.t), sh = shifts(list).filter(s => s.start >= r.from && s.start < r.to);
@@ -502,7 +502,7 @@ function openMember(uid) {
   other = { uid, name: m.name, role: m.role, stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
   view = { kind: 'woche', t: Date.now() };
-  render(); scrollTo(0, 0);
+  render(); $('#app').scrollTop = 0;
 }
 function closeMember(quiet) { if (other) other.unsub(); other = null; if (!quiet) render(); }
 async function toggleChef() {
