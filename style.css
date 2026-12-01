@@ -9,7 +9,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
 /* Seite selbst steht fest (kein Wippen am iPhone), gescrollt wird nur in #app bzw. im Verlauf */
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y; }  /* kein Zoomen per Doppeltipp oder zwei Fingern (Karte zoomt selbst) */
 body { position: fixed; inset: 0; }
 #app { max-width: 560px; height: 100%; margin: 0 auto; padding: var(--top) 16px var(--bot); overflow-y: auto; overscroll-behavior: none; }
 h1 { font-size: 30px; margin: 2px 0 16px; letter-spacing: -.01em; }

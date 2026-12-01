@@ -15,6 +15,8 @@ let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], teamSt
 let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs = [], locState = 'granted';
 
 // ---------- Start ----------
+// iOS ignoriert user-scalable=no, darum Zwei-Finger-Zoom der Seite hier abfangen (die Karte zoomt über eigene Touch-Events weiter)
+document.addEventListener('gesturestart', e => e.preventDefault());
 function boot() {
   const cfg = window.FIREBASE_CONFIG;
   if (!cfg) { $('#app').innerHTML = '<div class="login"><h1>Zeiterfassung</h1><p class="muted">Firebase ist noch nicht verbunden. Die Zugangsdaten gehören in firebase-config.js.</p></div>'; return; }
