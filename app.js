@@ -188,7 +188,8 @@ async function createFirm() {
     b.set(db.doc('codes/' + code), { firm: ref.id });
     b.set(db.doc('users/' + me.uid), { firms: firebase.firestore.FieldValue.arrayUnion(ref.id) }, { merge: true });
     await b.commit();
-    loadFirms(ref.id);
+    // Neu laden statt loadFirms: direkt nach der E-Mail-Bestätigung (frisches Token) lieferte das Nachlesen live keine Firma (01.12.)
+    ls('firm', ref.id); location.reload();
   } catch (e) { jerr(e.message); }
 }
 
