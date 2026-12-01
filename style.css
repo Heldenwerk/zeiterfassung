@@ -39,9 +39,11 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 .login .hint { margin-top: 24px; }
 .or { color: var(--muted); font-size: 13px; margin: 18px 0 4px; }
 
-/* Stempeln: Seite füllt den Bildschirm, Uhr + Knöpfe kleben unten über der Menüleiste */
-.stempeln { display: flex; flex-direction: column; min-height: calc(100dvh - var(--top) - var(--bot)); }
-.dock { margin-top: auto; position: sticky; bottom: calc(var(--bot) - 12px); background: var(--bg); padding-bottom: 4px; }
+/* Stempeln: Seite steht fest, nur der Verlauf scrollt, Uhr + Knöpfe unten über der Menüleiste */
+.stempeln { display: flex; flex-direction: column; height: calc(100dvh - var(--top) - var(--bot)); overflow: hidden; }
+.verlauf { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.verlauf .list { margin-top: 0; }
+.dock { flex: none; padding-bottom: 4px; }
 .clock { text-align: center; padding: 20px 0 18px; }
 .state { font-weight: 600; color: var(--muted); }
 .clock.arbeit .state { color: var(--go); }

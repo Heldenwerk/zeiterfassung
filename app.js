@@ -286,7 +286,7 @@ function stempelnHtml() {
     ${shift?.stale ? `<div class="warn">Deine Zeit läuft seit ${day(shift.start)}, ${clock(shift.start)} Uhr. Feierabend vergessen? Trag ihn unter Zeiten nach.</div>` : ''}
     ${locState !== 'granted' ? `<div class="warn">Die App braucht beim Stempeln deinen Standort.${locState === 'denied' ? ' Er ist gerade blockiert. Erlaube ihn in den Einstellungen deines Handys.' : ''}<button class="btn" onclick="allowLoc()">Standort erlauben</button></div>` : ''}
     <h2>Heute</h2>
-    ${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : '<p class="muted">Noch keine Stempel heute.</p>'}
+    <div class="verlauf">${todays.length ? `<div class="list">${todays.map(stampRow).join('')}</div>` : '<p class="muted">Noch keine Stempel heute.</p>'}</div>
     <div class="dock">
       <section class="clock ${state}">
         <div class="state">${{ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state]}</div>
