@@ -295,7 +295,9 @@ function toast(msg, bad, action) {
     const b = document.createElement('button');
     b.className = 'undo'; b.textContent = action.label;
     b.onclick = () => { t.className = ''; clearTimeout(toast.h); action.fn(); };
-    t.append(b);
+    const bar = document.createElement('span');   // läuft in 10 s von rechts nach links ab
+    bar.className = 'bar';
+    t.append(b, bar);
   }
   clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, action ? 10000 : bad ? 6000 : 3500);
 }
