@@ -97,10 +97,32 @@ function placeCheck(loc, places) {
   return best;
 }
 
+// Urlaub/Krank { kind, from, to (ms, jeweils Tagesanfang), deleted? } → einzelne Arbeitstage Mo–Fr im Bereich [from, to)
+const ABS = { urlaub: 'Urlaub', krank: 'Krank' };
+function absenceDays(abs, from, to) {
+  const out = [];
+  for (const a of abs) {
+    if (a.deleted) continue;
+    for (let t = dayStart(Math.max(a.from, from)); t <= a.to && t < to; t = dayStart(t + 36 * 3600e3)) {   // +36 h, dann Tagesanfang: sicher über Zeitumstellung
+      const wd = new Date(t).getDay();
+      if (wd !== 0 && wd !== 6) out.push({ t, kind: a.kind, id: a.id });
+    }
+  }
+  return out.sort((x, y) => x.t - y.t);
+}
+const days = n => n === 1 ? '1 Tag' : n + ' Tage';
+// „Urlaub 3 Tage · Krank 1 Tag“
+const absSummary = ad => Object.keys(ABS).map(k => [k, ad.filter(d => d.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${ABS[k]} ${days(n)}`).join(' · ');
+
+// Lexware/Excel: Dezimalstunden mit Komma, Felder mit ; oder " in Anführungszeichen
+const hours = ms => (Math.round(ms / 36e3) / 100).toFixed(2).replace('.', ',');
+const csvCell = v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+const csvLine = cells => cells.map(csvCell).join(';');
+
 const pad = n => String(n).padStart(2, '0');
 const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${pad(m % 60)} h`; };
 const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, absenceDays, absSummary, hours, csvLine, hm, timer, dist };

@@ -1,7 +1,8 @@
 rules_version = '2';
 // Zugriffsrechte der Zeiterfassung. In der Firebase-Konsole unter Firestore → Regeln einfügen und veröffentlichen.
 // Kernpunkte: Stempel bekommen immer die Serverzeit. Jede spätere Änderung ist als "edited" markiert,
-// die Originalzeit bleibt in origAt. Löschen geht nur als Markierung (deleted), nie wirklich.
+// die Originalzeit bleibt in origAt. Löschen geht nur als Markierung (deleted), außer „Rückgängig“ in den ersten 30 s.
+// Abgeschlossene Monate (firms.lockedUntil) kann niemand mehr ändern.
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
@@ -13,6 +14,9 @@ service cloud.firestore {
     function d() { return request.resource.data; }
     function changed() { return d().diff(resource.data).affectedKeys(); }
     function stampType() { return d().type in ['start', 'pause', 'weiter', 'ende']; }
+    // Monatsabschluss: alles vor lockedUntil (Firmen-Dokument) ist gesperrt
+    function lockedUntil(f) { return get(firmPath(f)).data.get('lockedUntil', null); }
+    function isOpen(f, t) { return lockedUntil(f) == null || t >= lockedUntil(f); }
 
     match /users/{u} {
       allow read, write: if signedIn() && uid() == u;
@@ -43,7 +47,8 @@ service cloud.firestore {
             // alle anderen treten mit dem aktuellen Code als Mitarbeiter bei
             || (d().role == 'team' && d().code == get(firmPath(f)).data.code)
           );
-        allow update: if isChef(f) || (uid() == m && changed().hasOnly(['name']));
+        allow update: if isChef(f) || (uid() == m && changed().hasOnly(['name', 'privacyAt'])
+          && (!('privacyAt' in changed()) || d().privacyAt == request.time));
         allow delete: if isChef(f) || uid() == m;
       }
 
@@ -55,13 +60,30 @@ service cloud.firestore {
             && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited']))
           // Nachtragen: als nachgetragen markiert; für andere nur durch den Chef
           || (d().manual == true && d().edited == true && d().origAt == null && d().at is timestamp
-            && d().editedBy == uid() && d().editedAt == request.time && (d().uid == uid() || isChef(f))
+            && d().editedBy == uid() && d().editedAt == request.time && (d().uid == uid() || isChef(f)) && isOpen(f, d().at)
             && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited', 'manual', 'origAt', 'editedBy', 'editedAt', 'note']))
         );
         allow update: if (isChef(f) || (isMember(f) && resource.data.uid == uid())) && stampType()
           && changed().hasOnly(['type', 'at', 'note', 'edited', 'origAt', 'editedBy', 'editedAt', 'deleted'])
           && d().at is timestamp && d().edited == true && d().editedBy == uid() && d().editedAt == request.time
-          && d().origAt == (resource.data.edited == true ? resource.data.origAt : resource.data.at);
+          && d().origAt == (resource.data.edited == true ? resource.data.origAt : resource.data.at)
+          && isOpen(f, d().at) && isOpen(f, resource.data.at);
+        // Rückgängig: nur der eigene, unveränderte Stempel in den ersten 30 Sekunden
+        allow delete: if isMember(f) && resource.data.uid == uid() && resource.data.edited == false
+          && request.time < resource.data.at + duration.value(30, 's');
+      }
+
+      // Urlaub / Krank: trägt jeder selbst ein (oder der Chef), entfernen nur als Markierung
+      match /absences/{a} {
+        allow read: if isChef(f) || (isMember(f) && resource.data.uid == uid());
+        allow create: if isMember(f) && (d().uid == uid() || isChef(f))
+          && d().keys().hasOnly(['uid', 'kind', 'from', 'to', 'note', 'createdBy', 'createdAt', 'deleted'])
+          && d().kind in ['urlaub', 'krank'] && d().from is timestamp && d().to is timestamp && d().to >= d().from
+          && d().note is string && d().createdBy == uid() && d().createdAt == request.time && d().deleted == false
+          && isOpen(f, d().from);
+        allow update: if (isChef(f) || (isMember(f) && resource.data.uid == uid()))
+          && changed().hasOnly(['deleted', 'deletedBy', 'deletedAt']) && d().deleted is bool
+          && d().deletedBy == uid() && d().deletedAt == request.time && isOpen(f, resource.data.from);
         allow delete: if false;
       }
     }

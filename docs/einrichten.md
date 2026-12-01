@@ -25,12 +25,12 @@ Der kostenlose Spark-Tarif reicht für beide Firmen locker.
 2. „Ich bin Chef und lege eine Firma an“ → `Heldenwerker GmbH`. Danach unter Konto → „Weitere Firma beitreten oder anlegen“ → `Gymstar`.
 3. Im Reiter **Team**:
    * **Stempelort hinzufügen**: in der Halle stehen, „Meinen Standort übernehmen“, Radius z. B. 150 m.
-   * **Code teilen**: per WhatsApp an die Mitarbeiter schicken.
+   * **Link teilen**: per WhatsApp an die Mitarbeiter schicken. Im Link steckt der Code schon drin.
    * Weitere Chefs: Mitarbeiter antippen → „Zum Chef machen“.
 
 ## 3. Mitarbeiter
 
-App-Link öffnen → am iPhone in Safari „Teilen → Zum Home-Bildschirm“, am Android „App installieren“ → anmelden (Google oder E-Mail) → Code eingeben → beim ersten Stempeln Standort erlauben.
+Einladungslink öffnen (Code ist dann schon eingetragen) → am iPhone in Safari „Teilen → Zum Home-Bildschirm“, am Android „App installieren“ → anmelden (Google oder E-Mail) → Code eingeben → beim ersten Stempeln Standort erlauben.
 
 ## Wie es funktioniert
 
@@ -39,6 +39,14 @@ App-Link öffnen → am iPhone in Safari „Teilen → Zum Home-Bildschirm“, a
 * **Standort** wird nur im Moment des Stempelns abgefragt und gespeichert. Keine Ortung im Hintergrund (geht mit einer Web-App auch gar nicht).
 * **Ändern / Nachtragen**: Jeder kann seine Zeiten ändern. Jede Änderung wird markiert („geändert, vorher 06:03“ bzw. „nachgetragen“), die Originalzeit bleibt gespeichert. Löschen ist nur ein Markieren. Das erzwingen die Firestore-Regeln, nicht nur die App.
 * **Tageskarte**: Zeiten → Tag zeigt alle Stempel des Tages mit Uhrzeit auf einer Karte (OpenStreetMap). Nur die Stempelpunkte, keine Strecke dazwischen. Der Chef sieht sie bei jedem Mitarbeiter unter Team.
+* **Rückgängig**: Nach jedem Stempel 10 Sekunden lang „Rückgängig“ im Hinweis oben. Danach nur noch über Ändern (markiert).
+* **Urlaub / Krank**: Zeiten → „Urlaub oder krank eintragen“. Jeder trägt selbst ein, der Chef sieht es. Gezählt werden Mo bis Fr. Entfernen ist nur ein Markieren.
+* **Datenschutz-Hinweis**: Beim ersten Öffnen einer Firma bestätigt jeder kurz, dass beim Stempeln Zeit und Standort gespeichert werden. Der Chef sieht beim Mitarbeiter, wann bestätigt wurde.
+* **Team (Chef)**: Teamkarte mit allen Stempeln von heute, Liste aller Änderungen und Urlaubs-/Krankeinträge der letzten 7 Tage.
+* **Monatsabschluss (Chef)**: Team → Abrechnung → „November abschließen“. Danach kann niemand mehr in dem Monat ändern, nachtragen oder Urlaub eintragen (erzwingen die Regeln). „Wieder öffnen“ hebt den letzten Abschluss auf.
+* **Lexware-Export (Chef)**: Team → „Lexware (CSV)“. Eine Zeile pro Schicht und pro Abwesenheitstag, Stunden als Dezimalzahl. In Lexware lohn+gehalt die Spalten im Import-Assistenten einmal zuordnen.
+* **GPS**: Ist das Signal ungenau, wartet die App bis zu 8 Sekunden auf einen besseren Wert.
+* **Hell/Dunkel**: Die App folgt der Einstellung des Handys.
 * **PDF**: Zeiten → Tag/Woche/Monat → „PDF teilen“ öffnet das Teilen-Menü des Handys (WhatsApp, Telegram, Mail). Chef: Team → „Monat als PDF (alle)“.
 
 ## Grenzen

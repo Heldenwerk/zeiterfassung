@@ -11,7 +11,7 @@ const dateTime = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', mont
 const localInput = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const mapUrl = l => `https://maps.google.com/?q=${l.lat},${l.lng}`;
 
-let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], teamStamps = [], other = null;
+let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], teamStamps = [], other = null, absences = [], changes = [];
 let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs = [], locState = 'granted';
 
 // ---------- Start ----------
@@ -20,6 +20,9 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 function boot() {
   const cfg = window.FIREBASE_CONFIG;
   if (!cfg) { $('#app').innerHTML = '<div class="login"><h1>Zeiterfassung</h1><p class="muted">Firebase ist noch nicht verbunden. Die Zugangsdaten gehören in firebase-config.js.</p></div>'; return; }
+  // Einladungslink …/?code=ABC123: Code merken (überlebt die Anmeldung), Adresse wieder sauber machen
+  const inv = new URLSearchParams(location.search).get('code');
+  if (inv) { ls('invite', inv.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)); history.replaceState(null, '', location.pathname); }
   firebase.initializeApp(cfg);
   auth = firebase.auth(); db = firebase.firestore();
   auth.getRedirectResult().catch(authError);
@@ -31,7 +34,7 @@ function boot() {
 function stop() {
   subs.forEach(f => f()); subs = [];
   if (other) { other.unsub(); other = null; }
-  stamps = []; team = []; teamStamps = [];
+  stamps = []; team = []; teamStamps = []; absences = []; changes = [];
   $('.tabs').hidden = true;
 }
 
@@ -57,6 +60,7 @@ function renderLogin(mode = 'login') {
     <img src="icon-192.png" alt="" width="72" height="72" class="logo">
     <h1>Zeiterfassung</h1>
     <p class="muted">Heldenwerker · Gymstar</p>
+    ${ls('invite') ? '<p class="warn">Du wurdest eingeladen. Melde dich an oder leg ein Konto an, danach trittst du der Firma mit einem Tipp bei.</p>' : ''}
     <button class="btn google" onclick="oauth('google')">Mit Google anmelden</button>
     ${window.APPLE_LOGIN ? `<button class="btn apple" onclick="oauth('apple')">Mit Apple anmelden</button>` : ''}
     <div class="or">oder mit E-Mail</div>
@@ -112,8 +116,11 @@ async function loadFirms(pick) {
       } catch { return null; }
     }))).filter(Boolean);
   } catch (e) { return fail(e); }
-  if (!firms.length) { $('#app').innerHTML = `<div class="login">${joinForm(true)}</div>`; return; }
+  const inv = ls('invite');
+  if (inv) ls('invite', '');
+  if (!firms.length) { $('#app').innerHTML = `<div class="login">${joinForm(true, inv)}</div>`; return; }
   useFirm(pick || ls('firm') || firms[0].id);
+  if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
 }
 
 function useFirm(id) {
@@ -121,11 +128,15 @@ function useFirm(id) {
   firm = firms.find(f => f.id === id) || firms[0];
   ls('firm', firm.id);
   const F = db.collection('firms').doc(firm.id);
-  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, s.data()); render(); } }, fail));
+  // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
+  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null }, s.data()); render(); } }, fail));
   subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); render(); }, fail));
+  const A = F.collection('absences');
+  subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
     subs.push(F.collection('members').onSnapshot(s => { team = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); }, fail));
     subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 36 * 3600e3)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
+    subs.push(F.collection('stamps').where('editedAt', '>=', fromMs(Date.now() - 7 * 864e5)).onSnapshot(s => { changes = s.docs.map(toStamp); render(); }, fail));
   }
   if (tab === 'team' && !chef()) tab = 'stempeln';
   checkLocPermission();
@@ -135,13 +146,22 @@ const chef = () => firm?.me?.role === 'chef';
 
 function toStamp(d) {
   const x = d.data({ serverTimestamps: 'estimate' });
-  return { ...x, id: d.id, raw: { at: x.at, origAt: x.origAt ?? null }, at: x.at ? x.at.toMillis() : Date.now(), origAt: x.origAt ? x.origAt.toMillis() : null };
+  return { ...x, id: d.id, raw: { at: x.at, origAt: x.origAt ?? null }, at: x.at ? x.at.toMillis() : Date.now(), origAt: x.origAt ? x.origAt.toMillis() : null, editedAt: x.editedAt ? x.editedAt.toMillis() : null };
 }
+function toAbs(d) {
+  const x = d.data({ serverTimestamps: 'estimate' });
+  return { ...x, id: d.id, from: x.from.toMillis(), to: x.to.toMillis(), createdAt: x.createdAt ? x.createdAt.toMillis() : Date.now() };
+}
+// Monatsabschluss: alles vor lockedUntil ist gesperrt (firestore.rules erzwingt das)
+const lockMs = () => firm?.lockedUntil?.toMillis?.() || 0;
+const locked = t => t < lockMs();
+const monthName = t => new Date(t).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+const LOCKED_MSG = 'Dieser Monat ist abgeschlossen. Ändern geht erst, wenn der Chef ihn unter Team wieder öffnet.';
 
-function joinForm(first) {
+function joinForm(first, code = '') {
   return `<h1>Firma beitreten</h1>
-    <p class="muted">Den Code bekommst du von deinem Chef.</p>
-    <input id="jcode" class="codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CODE" aria-label="Firmen-Code">
+    <p class="muted">${code ? 'Der Code aus deiner Einladung ist schon eingetragen.' : 'Den Code bekommst du von deinem Chef.'}</p>
+    <input id="jcode" class="codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CODE" aria-label="Firmen-Code" value="${esc(code)}">
     <button class="btn primary" onclick="join()">Beitreten</button>
     <p id="jerr" class="err" role="alert"></p>
     <details><summary>Ich bin Chef und lege eine Firma an</summary>
@@ -204,6 +224,8 @@ function setTab(t) {
 function render() {
   if (!firm) return;
   const tabs = $('.tabs');
+  // Datenschutz-Hinweis einmal pro Firma, vorher kein Stempeln
+  if (!firm.me.privacyAt) { tabs.hidden = true; $('#app').innerHTML = privacyHtml(); return; }
   tabs.hidden = false;
   tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
   tabs.querySelector('[data-tab=team]').hidden = !chef();
@@ -211,8 +233,26 @@ function render() {
   if ($('#daymap')) drawDayMap(dayMap);
 }
 
+function privacyHtml() {
+  return `<div class="login privacy">
+    <h1>Kurz zum Datenschutz</h1>
+    <div class="box">
+      <p>Wenn du stempelst, speichert die App <b>die Uhrzeit</b> und <b>deinen Standort</b>, nur in genau diesem Moment. Eine Ortung im Hintergrund gibt es nicht.</p>
+      <p>Zweck: Nachweis deiner Arbeitszeit und des Arbeitsorts.</p>
+      <p>Sehen können das du und die Chefs von ${esc(firm.name)}. Gespeichert wird bei Google Firebase in Frankfurt.</p>
+      <p class="muted small">Urlaub und Krankheit, die du einträgst, sehen ebenfalls nur du und die Chefs.</p>
+    </div>
+    <button class="btn primary" onclick="acceptPrivacy()">Verstanden</button>
+    <button class="link" onclick="logout()">Abmelden</button>
+  </div>`;
+}
+async function acceptPrivacy() {
+  try { await db.doc(`firms/${firm.id}/members/${me.uid}`).update({ privacyAt: TS() }); firm.me.privacyAt = Date.now(); render(); }
+  catch (e) { fail(e); }
+}
+
 // ---------- Tageskarte: nur die Stempelpunkte, keine Ortung dazwischen ----------
-let dayMap = [], leaflet = null;
+let dayMap = { groups: [], path: true }, leaflet = null;
 const loadLeaflet = () => leaflet ||= new Promise((ok, no) => {
   const base = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
   document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${base}leaflet.min.css">`);
@@ -220,7 +260,10 @@ const loadLeaflet = () => leaflet ||= new Promise((ok, no) => {
   s.src = base + 'leaflet.min.js'; s.onload = ok; s.onerror = () => { leaflet = null; no(); };
   document.head.append(s);
 });
-async function drawDayMap(groups) {
+// groups aus mapGroups; path = Stempel in zeitlicher Folge verbinden (nur bei einer Person sinnvoll)
+// Stempel mit who (Vorname) bekommen den Namen ins Etikett, ab 4 Stempeln an einem Ort nur die Anzahl
+const pinText = g => g.items.length > 3 ? `${g.items.length} Stempel` : g.items.map(s => (s.who ? s.who + ' ' : '') + clock(s.at)).join(' · ');
+async function drawDayMap({ groups, path: withPath }) {
   try { await loadLeaflet(); } catch { $('#daymap')?.remove(); return; }
   const el = $('#daymap');
   if (!el || el._map) return;
@@ -231,9 +274,9 @@ async function drawDayMap(groups) {
   const ll = groups.map(g => [g.lat, g.lng]);
   // Weg in zeitlicher Reihenfolge (Luftlinie zwischen den Stempeln, nicht die echte Strecke)
   const path = groups.flatMap(g => g.items.map(s => ({ s, p: [g.lat, g.lng] }))).sort((a, b) => a.s.at - b.s.at).map(x => x.p);
-  if (ll.length > 1) L.polyline(path, { color: '#0a84ff', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(map);
-  groups.forEach((g, i) => L.marker(ll[i], { icon: L.divIcon({ className: 'pin', iconSize: [0, 0], html: `<span class="${g.items[0].type}">${g.items.map(s => clock(s.at)).join(' · ')}</span>` }) })
-    .bindPopup(g.items.map(s => `<b>${clock(s.at)}</b> ${NAMES[s.type]}${s.place ? ' · ' + esc(s.place) : ''}`).join('<br>') + `<br><a href="${mapUrl(g)}" target="_blank" rel="noopener">In Google Maps öffnen</a>`).addTo(map));
+  if (withPath && ll.length > 1) L.polyline(path, { color: '#0a84ff', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(map);
+  groups.forEach((g, i) => L.marker(ll[i], { icon: L.divIcon({ className: 'pin', iconSize: [0, 0], html: `<span class="${g.items[0].type}">${esc(pinText(g))}</span>` }) })
+    .bindPopup(g.items.map(s => `<b>${clock(s.at)}</b> ${s.who ? esc(s.who) + ' · ' : ''}${NAMES[s.type]}${s.place ? ' · ' + esc(s.place) : ''}`).join('<br>') + `<br><a href="${mapUrl(g)}" target="_blank" rel="noopener">In Google Maps öffnen</a>`).addTo(map));
   map.fitBounds(ll, { padding: [40, 40], maxZoom: 16 });
 }
 function tick() {
@@ -244,18 +287,34 @@ function tick() {
 }
 function openSheet(html) { $('#sheet .card').innerHTML = html + '<button class="link" onclick="closeSheet()">Abbrechen</button>'; $('#sheet').hidden = false; }
 function closeSheet() { $('#sheet').hidden = true; }
-function toast(msg, bad) {
+// action = { label, fn }: Knopf im Hinweis, der Hinweis bleibt dann 10 s stehen
+function toast(msg, bad, action) {
   const t = $('#toast');
   t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
-  clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, bad ? 6000 : 3500);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'undo'; b.textContent = action.label;
+    b.onclick = () => { t.className = ''; clearTimeout(toast.h); action.fn(); };
+    t.append(b);
+  }
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, action ? 10000 : bad ? 6000 : 3500);
 }
 function fail(e) { console.error(e); toast(e.code === 'permission-denied' ? 'Dafür fehlt dir die Berechtigung.' : (e.message || String(e)), true); }
 
 // ---------- Standort ----------
+// Wartet bis zu 8 s auf ein Signal ≤ 50 m und nimmt sonst das beste bis dahin. Ungenaues GPS (> 100 m) meldet sich einmal mit einem Hinweis.
 const locate = () => new Promise((ok, no) => {
   if (!navigator.geolocation) return no({ code: 2 });
-  navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }), no,
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  let best = null, late = false, told = false, done = false;
+  const fin = (fn, v) => { if (done) return; done = true; navigator.geolocation.clearWatch(id); clearTimeout(t1); clearTimeout(t2); fn(v); };
+  const id = navigator.geolocation.watchPosition(p => {
+    const l = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+    if (!best || l.acc < best.acc) best = l;
+    if (best.acc <= 50 || late) return fin(ok, best);
+    if (best.acc > 100 && !told) { told = true; toast(`GPS noch ungenau (± ${best.acc} m), warte kurz …`); }
+  }, e => { if (!best) fin(no, e); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  const t1 = setTimeout(() => { late = true; if (best) fin(ok, best); }, 8000);
+  const t2 = setTimeout(() => fin(best ? ok : no, best || { code: 3 }), 16000);
 });
 const locErr = e => e.code === 1
   ? 'Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.'
@@ -291,17 +350,23 @@ async function stamp(type) {
     const chk = loc && placeCheck(loc, places);
     if (strict && chk && !chk.ok) throw new Error(`Du bist ${dist(chk.dist)} von ${chk.place.name} entfernt. ${NAMES[type]} geht nur vor Ort.` + (loc.acc > 100 ? ' Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.' : ''));
     // at = Serverzeit, damit niemand die Handyuhr verstellen kann (firestore.rules prüft das)
-    await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
+    const ref = await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
     if (navigator.vibrate) navigator.vibrate(30);
-    toast({ start: 'Eingestempelt. Gute Schicht!', pause: 'Pause gestartet', weiter: 'Weiter geht’s', ende: 'Feierabend gestempelt. Schönen Feierabend!' }[type]);
+    toast({ start: 'Eingestempelt. Gute Schicht!', pause: 'Pause gestartet', weiter: 'Weiter geht’s', ende: 'Feierabend gestempelt. Schönen Feierabend!' }[type], false, { label: 'Rückgängig', fn: () => undoStamp(ref.id) });
   } catch (e) { toast(e.message, true); }
   finally { busy = false; render(); }
+}
+// Vertippt: Die Regeln erlauben echtes Löschen nur 30 s lang und nur für den eigenen, unveränderten Stempel
+async function undoStamp(id) {
+  try { await db.doc(`firms/${firm.id}/stamps/${id}`).delete(); toast('Stempel zurückgenommen'); }
+  catch (e) { toast(e.code === 'permission-denied' ? 'Zu spät zum Zurücknehmen. Ändere den Stempel unter Zeiten.' : (e.message || String(e)), true); }
 }
 
 function stempelnHtml() {
   const { state, shift } = current(stamps), t0 = range('tag', Date.now());
   const todays = stamps.filter(s => s.at >= t0.from && s.at < t0.to).sort((a, b) => a.at - b.at);
   const worked = shifts(stamps).filter(s => s.start >= t0.from).reduce((n, s) => n + s.work, 0);
+  const wk = range('woche', Date.now()), week = shifts(stamps).filter(s => s.start >= wk.from && s.start < wk.to).reduce((n, s) => n + s.work, 0);
   const places = firm.places || [];
   const pause = shift && shift.pauses[shift.pauses.length - 1];
   const sub = state === 'pause' ? 'Pause seit ' + clock(pause.s) : state === 'arbeit' ? 'seit ' + clock(shift.start) + ' Uhr' : 'Heute gearbeitet: ' + hm(worked);
@@ -321,6 +386,7 @@ function stempelnHtml() {
         <div class="state">${{ aus: 'Nicht eingestempelt', arbeit: 'Arbeitszeit läuft', pause: 'Pause' }[state]}</div>
         <div id="timer" class="timer" role="timer">${timer(shift ? shift.work : 0)}</div>
         <div class="muted">${sub}</div>
+        <div class="muted small week">Diese Woche: ${hm(week)}</div>
       </section>
       ${btns}
       ${places.length ? `<p class="hint center">Start und Feierabend nur vor Ort: ${places.map(p => esc(p.name)).join(', ')}</p>` : ''}
@@ -354,27 +420,78 @@ function openDay(t) { view = { kind: 'tag', t }; render(); $('#app').scrollTop =
 function zeitenHtml(list, who) {
   const r = range(view.kind, view.t), sh = shifts(list).filter(s => s.start >= r.from && s.start < r.to);
   const total = sh.reduce((n, s) => n + s.work, 0);
+  const ad = absenceDays(absences.filter(a => a.uid === (who ? who.uid : me.uid)), r.from, r.to), absText = absSummary(ad);
   let body;
   if (view.kind === 'tag') {
     const raw = list.filter(s => s.at >= r.from && s.at < r.to).sort((a, b) => a.at - b.at);
     const pause = sh.reduce((n, s) => n + s.pause, 0);
-    dayMap = mapGroups(raw);
-    body = raw.length ? `${dayMap.length ? '<div id="daymap" class="daymap" aria-label="Karte mit den Stempelorten des Tages"></div>' : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">Pause gesamt: ${hm(pause)}</p>` : ''}` : '<p class="muted center">Keine Stempel an diesem Tag.</p>';
+    dayMap = { groups: mapGroups(raw), path: true };
+    body = (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
+      + (raw.length ? `${dayMap.groups.length ? '<div id="daymap" class="daymap" aria-label="Karte mit den Stempelorten des Tages"></div>' : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">Pause gesamt: ${hm(pause)}</p>` : ''}`
+        : ad.length ? '' : '<p class="muted center">Keine Stempel an diesem Tag.</p>');
   } else {
-    const days = new Map();
-    for (const s of sh) { const k = dayStart(s.start); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
-    body = days.size ? `<div class="list">${[...days].map(([k, ss]) => dayRow(k, ss, list)).join('')}</div>` : '<p class="muted center">Keine Zeiten in diesem Zeitraum.</p>';
+    const rows = new Map();
+    const at = k => { if (!rows.has(k)) rows.set(k, { ss: [], ad: [] }); return rows.get(k); };
+    for (const s of sh) at(dayStart(s.start)).ss.push(s);
+    for (const a of ad) at(a.t).ad.push(a);
+    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list) : '') + x.ad.map(absRow).join('')).join('')}</div>` : '<p class="muted center">Keine Zeiten in diesem Zeitraum.</p>';
   }
   const admin = who && who.uid !== me.uid ? `<h2>Mitarbeiter</h2>
+    <p class="muted small">Datenschutz-Hinweis ${who.privacyAt ? 'bestätigt am ' + dateTime(who.privacyAt) + ' Uhr' : 'noch nicht bestätigt'}.</p>
     <button class="btn" onclick="toggleChef()">${who.role === 'chef' ? 'Chef-Rechte entfernen' : 'Zum Chef machen'}</button>
     <button class="btn danger" onclick="removeMember()">Aus der Firma entfernen</button>` : '';
   return `${who ? `<button class="back" onclick="closeMember()">‹ Team</button><h1>${esc(who.name)}</h1>` : '<h1>Meine Zeiten</h1>'}
     <div class="seg" role="tablist">${Object.keys(KIND).map(k => `<button role="tab" aria-selected="${view.kind === k}" class="${view.kind === k ? 'on' : ''}" onclick="setKind('${k}')">${KIND[k]}</button>`).join('')}</div>
     <div class="nav"><button onclick="move(-1)" aria-label="Zurück">‹</button><span>${rangeLabel(view.kind, r)}</span><button onclick="move(1)" aria-label="Weiter">›</button></div>
     <div class="sum"><span class="muted">Arbeitszeit</span><b>${hm(total)}</b></div>
+    ${absText ? `<p class="muted small abssum">${absText}</p>` : ''}
+    ${locked(r.from) ? '<p class="muted small">🔒 Abgeschlossen, Änderungen nicht mehr möglich.</p>' : ''}
     ${body}
     <div class="row2"><button class="btn" onclick="addSheet()">Zeit nachtragen</button><button class="btn" onclick="exportPdf()">PDF teilen</button></div>
+    <button class="btn" onclick="absSheet()">Urlaub oder krank eintragen</button>
     ${admin}`;
+}
+function absRow(d) {
+  return `<button class="item" onclick="absEdit('${d.id}')"><span class="t">${day(d.t)}</span><span class="grow"><b>${ABS[d.kind]}</b><span class="muted small">ganztägig</span></span><span class="tag ${d.kind === 'krank' ? 'red' : 'blue'}">${ABS[d.kind]}</span></button>`;
+}
+
+// ---------- Urlaub / Krank: trägt jeder selbst ein, der Chef sieht es ----------
+const isoDay = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function absSheet() {
+  const d = isoDay(view.kind === 'tag' ? view.t : Date.now());
+  openSheet(`<h2>Urlaub oder krank${other ? ' für ' + esc(other.name) : ''}</h2>
+    <label>Was?<select id="akind">${Object.keys(ABS).map(k => `<option value="${k}">${ABS[k]}</option>`).join('')}</select></label>
+    <div class="row2"><label>Von<input id="afrom" type="date" value="${d}"></label><label>Bis<input id="ato" type="date" value="${d}"></label></div>
+    <label>Notiz (optional)<input id="anote" placeholder="z. B. Krankmeldung liegt vor"></label>
+    <p class="hint">Gezählt werden nur Montag bis Freitag. Der Chef sieht den Eintrag.</p>
+    <button class="btn primary" onclick="saveAbs()">Speichern</button>`);
+}
+async function saveAbs() {
+  const day0 = v => v ? new Date(`${v}T00:00`).getTime() : NaN;
+  const from = day0($('#afrom').value), to = day0($('#ato').value);
+  if (!from || !to) return toast('Bitte Von und Bis angeben.', true);
+  if (to < from) return toast('„Bis“ liegt vor „Von“.', true);
+  if (to - from > 62 * 864e5) return toast('Höchstens zwei Monate auf einmal eintragen.', true);
+  if (locked(from)) return toast(LOCKED_MSG, true);
+  const uid = other ? other.uid : me.uid;
+  try {
+    await db.collection(`firms/${firm.id}/absences`).add({ uid, kind: $('#akind').value, from: fromMs(from), to: fromMs(to), note: $('#anote').value.trim(), createdBy: me.uid, createdAt: TS(), deleted: false });
+    closeSheet(); toast('Eingetragen');
+  } catch (e) { fail(e); }
+}
+function absEdit(id) {
+  const a = absences.find(x => x.id === id);
+  if (!a) return;
+  const n = absenceDays([a], 0, Infinity).length, by = a.createdBy !== a.uid ? ' vom Chef' : '';
+  openSheet(`<h2>${ABS[a.kind]}</h2>
+    <p>${day(a.from)}${a.to > a.from ? ' bis ' + day(a.to) : ''} · ${days(n)}</p>
+    ${a.note ? `<p class="muted">${esc(a.note)}</p>` : ''}
+    <p class="hint">Eingetragen${by} am ${dateTime(a.createdAt)} Uhr.</p>
+    ${locked(a.from) ? `<p class="warn">${LOCKED_MSG}</p>` : `<button class="btn danger" onclick="delAbs('${id}')">Eintrag entfernen</button>`}`);
+}
+async function delAbs(id) {
+  try { await db.doc(`firms/${firm.id}/absences/${id}`).update({ deleted: true, deletedBy: me.uid, deletedAt: TS() }); closeSheet(); toast('Entfernt'); }
+  catch (e) { fail(e); }
 }
 function dayRow(k, ss, list) {
   const work = ss.reduce((n, s) => n + s.work, 0), pause = ss.reduce((n, s) => n + s.pause, 0);
@@ -384,23 +501,25 @@ function dayRow(k, ss, list) {
 }
 
 // Bearbeiten: Jede Änderung setzt edited = true und behält die Originalzeit (firestore.rules erzwingt das)
-const findStamp = id => [...stamps, ...(other ? other.stamps : []), ...teamStamps].find(s => s.id === id);
+const findStamp = id => [...stamps, ...(other ? other.stamps : []), ...teamStamps, ...changes].find(s => s.id === id);
 function editStamp(id) {
   const s = findStamp(id);
   if (!s) return;
   openSheet(`<h2>${NAMES[s.type]} bearbeiten</h2>
     ${s.origAt ? `<p class="hint">Ursprünglich gestempelt: ${dateTime(s.origAt)} Uhr</p>` : ''}
     ${s.loc ? `<p class="hint">Gestempelt ${s.place ? 'bei ' + esc(s.place) : s.dist != null ? 'außerhalb' : 'mit Standort'} (±${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Auf der Karte</a></p>` : ''}
+    ${locked(s.at) ? `<p><b>${clock(s.at)} Uhr</b>, ${day(s.at)}${s.note ? ' · ' + esc(s.note) : ''}</p><p class="warn">${LOCKED_MSG}</p>` : `
     <label>Art<select id="etype">${Object.keys(NAMES).map(k => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${NAMES[k]}</option>`).join('')}</select></label>
     <label>Datum und Uhrzeit<input id="eat" type="datetime-local" value="${localInput(s.at)}"></label>
     <label>Grund (sieht der Chef)<input id="enote" value="${esc(s.note || '')}" placeholder="z. B. Stempeln vergessen"></label>
     <p class="hint">Jede Änderung wird markiert und ist für den Chef sichtbar.</p>
     <button class="btn primary" onclick="saveEdit('${id}')">Speichern</button>
-    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false)">Wiederherstellen</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true)">Stempel löschen</button>`}`);
+    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false)">Wiederherstellen</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true)">Stempel löschen</button>`}`}`);
 }
 async function saveEdit(id, del) {
   const s = findStamp(id), at = new Date($('#eat').value).getTime();
   if (!at) return toast('Bitte Datum und Uhrzeit angeben.', true);
+  if (locked(at)) return toast(LOCKED_MSG, true);
   const type = $('#etype').value, note = $('#enote').value.trim(), sameMinute = Math.floor(at / 60000) === Math.floor(s.at / 60000);
   if (del === undefined && sameMinute && type === s.type && note === (s.note || '')) return closeSheet();
   const upd = { type, at: sameMinute ? s.raw.at : fromMs(at), note, edited: true, origAt: s.edited ? s.raw.origAt : s.raw.at, editedBy: me.uid, editedAt: TS() };
@@ -431,6 +550,7 @@ async function saveManual() {
   const kind = $('#mtype').value, date = $('#mdate').value, at = t => new Date(`${date}T${t}`).getTime();
   const from = at($('#mfrom').value);
   if (!date || !from) return toast('Bitte Datum und Uhrzeit angeben.', true);
+  if (locked(from)) return toast(LOCKED_MSG, true);
   let list = [[kind, from]];
   if (kind === 'schicht') {
     let to = at($('#mto').value);
@@ -456,37 +576,58 @@ async function makePdf(people, r, label, fileName) {
   people.forEach((p, i) => {
     if (i) doc.addPage();
     const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to), total = sh.reduce((n, s) => n + s.work, 0);
+    const ad = absenceDays(p.abs, r.from, r.to);
     doc.setFontSize(16); doc.text(`Arbeitszeiten ${p.name}`, 14, 18);
     doc.setFontSize(10); doc.text(`${firm.name} · ${label}`, 14, 25);
-    const body = sh.map(s => {
+    const rows = sh.map(s => {
       const end = s.stamps.find(x => x.type === 'ende');
       const hint = [s.stamps.some(x => x.manual) ? 'nachgetragen' : s.stamps.some(x => x.edited) ? 'geändert' : '', s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ');
-      return [day(s.start), clock(s.start), s.running ? '' : s.unclosed ? '?' : clock(s.end), hm(s.pause), hm(s.work), placeText(s.stamps[0]) + (end ? ' / ' + placeText(end) : ''), hint];
-    });
+      return [s.start, [day(s.start), clock(s.start), s.running ? '' : s.unclosed ? '?' : clock(s.end), hm(s.pause), hm(s.work), placeText(s.stamps[0]) + (end ? ' / ' + placeText(end) : ''), hint]];
+    }).concat(ad.map(a => [a.t, [day(a.t), '', '', '', '', '', ABS[a.kind] + ', ganztägig']]));
+    const body = rows.sort((x, y) => x[0] - y[0]).map(x => x[1]);
     doc.autoTable({ startY: 30, head: [['Datum', 'Beginn', 'Ende', 'Pause', 'Arbeit', 'Ort Start / Ende', 'Hinweis']], body,
-      foot: [['Summe', '', '', '', hm(total), '', '']], styles: { fontSize: 9 }, headStyles: { fillColor: [30, 30, 30] }, footStyles: { fillColor: [235, 235, 235], textColor: 20 } });
+      foot: [['Summe', '', '', '', hm(total), '', absSummary(ad)]], styles: { fontSize: 9 }, headStyles: { fillColor: [30, 30, 30] }, footStyles: { fillColor: [235, 235, 235], textColor: 20 } });
     doc.setFontSize(8);
-    doc.text(`Erstellt am ${dateTime(Date.now())} Uhr. „geändert“ und „nachgetragen“ = von Hand korrigiert, Original in der App einsehbar.`, 14, doc.lastAutoTable.finalY + 8);
+    doc.text(`Erstellt am ${dateTime(Date.now())} Uhr. „geändert“ und „nachgetragen“ = von Hand korrigiert, Original in der App einsehbar.${locked(r.from) ? ' Monat abgeschlossen.' : ''}`, 14, doc.lastAutoTable.finalY + 8);
   });
-  const file = new File([doc.output('blob')], fileName, { type: 'application/pdf' });
+  return shareFile(new File([doc.output('blob')], fileName, { type: 'application/pdf' }));
+}
+// Lexware lohn+gehalt / Excel: eine Zeile pro Schicht bzw. Abwesenheitstag, Dezimalstunden
+function makeCsv(people, r, label, fileName) {
+  const lines = [csvLine(['Name', 'Datum', 'Beginn', 'Ende', 'Pause (Std.)', 'Arbeitszeit (Std.)', 'Abwesenheit', 'Hinweis'])];
+  const date = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  for (const p of people) {
+    const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to);
+    const rows = sh.map(s => [s.start, [p.name, date(s.start), clock(s.start), s.running || s.unclosed ? '' : clock(s.end), hours(s.pause), hours(s.work), '',
+      [s.stamps.some(x => x.manual) ? 'nachgetragen' : s.stamps.some(x => x.edited) ? 'geändert' : '', s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
+      .concat(absenceDays(p.abs, r.from, r.to).map(a => [a.t, [p.name, date(a.t), '', '', '', '', ABS[a.kind], '']]));
+    rows.sort((x, y) => x[0] - y[0]).forEach(x => lines.push(csvLine(x[1])));
+  }
+  // BOM, damit Excel und Lexware Umlaute richtig lesen
+  return shareFile(new File(['﻿' + lines.join('\r\n') + '\r\n'], fileName, { type: 'text/csv' }));
+}
+async function shareFile(file) {
   if (navigator.canShare?.({ files: [file] })) {
-    try { return await navigator.share({ files: [file], title: fileName }); }
+    try { return await navigator.share({ files: [file], title: file.name }); }
     catch (e) { if (e.name === 'AbortError') return; }   // NotAllowedError u. a. → Download
   }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = fileName; a.click();
+  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 const safe = s => s.replace(/[^\wäöüÄÖÜß -]/g, '').trim().replace(/\s+/g, '-');
 function exportPdf() {
-  const r = range(view.kind, view.t), who = other || { name: myName(), stamps }, label = rangeLabel(view.kind, r);
-  makePdf([{ name: who.name, list: who.stamps }], r, label, `Arbeitszeiten-${safe(who.name)}-${safe(label)}.pdf`);
+  const r = range(view.kind, view.t), who = other || { uid: me.uid, name: myName(), stamps }, label = rangeLabel(view.kind, r);
+  makePdf([{ name: who.name, list: who.stamps, abs: absences.filter(a => a.uid === who.uid) }], r, label, `Arbeitszeiten-${safe(who.name)}-${safe(label)}.pdf`);
 }
-function exportAllSheet() {
+let exportKind = 'pdf';
+function exportAllSheet(kind = 'pdf') {
+  exportKind = kind;
   const d = new Date(); if (d.getDate() <= 10) d.setMonth(d.getMonth() - 1);   // Anfang des Monats meist der Vormonat
-  openSheet(`<h2>Monat als PDF, alle Mitarbeiter</h2>
+  openSheet(`<h2>${kind === 'csv' ? 'Lexware-Export (CSV)' : 'Monat als PDF'}, alle Mitarbeiter</h2>
     <label>Monat<input id="xmonth" type="month" value="${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}"></label>
-    <div id="xout"><button class="btn primary" onclick="exportAllLoad()">PDF erstellen</button></div>`);
+    ${kind === 'csv' ? '<p class="hint">Eine Zeile pro Schicht und pro Urlaubs- oder Krankheitstag, Stunden als Dezimalzahl (8,25). In Lexware lohn+gehalt über den Import-Assistenten die Spalten einmal zuordnen.</p>' : ''}
+    <div id="xout"><button class="btn primary" onclick="exportAllLoad()">${kind === 'csv' ? 'CSV erstellen' : 'PDF erstellen'}</button></div>`);
 }
 let exportData = null;
 async function exportAllLoad() {
@@ -497,10 +638,10 @@ async function exportAllLoad() {
   try {
     const s = await db.collection(`firms/${firm.id}/stamps`).where('at', '>=', fromMs(r.from)).where('at', '<', fromMs(r.to)).get();
     const all = s.docs.map(toStamp), label = rangeLabel('monat', r);
-    const people = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t => ({ name: t.name, list: all.filter(x => x.uid === t.uid) }));
-    exportData = [people, r, label, `Arbeitszeiten-${safe(firm.name)}-${safe(label)}.pdf`];
+    const people = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t => ({ name: t.name, list: all.filter(x => x.uid === t.uid), abs: absences.filter(a => a.uid === t.uid) }));
+    exportData = [people, r, label, `Arbeitszeiten-${safe(firm.name)}-${safe(label)}.${exportKind}`];
     // Teilen braucht einen frischen Tipp (Safari), darum zweiter Knopf statt direkt teilen
-    $('#xout').innerHTML = `<button class="btn primary" onclick="makePdf(...exportData)">PDF teilen (${people.length} Personen)</button>`;
+    $('#xout').innerHTML = `<button class="btn primary" onclick="${exportKind === 'csv' ? 'makeCsv' : 'makePdf'}(...exportData)">${exportKind === 'csv' ? 'CSV' : 'PDF'} teilen (${people.length} Personen)</button>`;
   } catch (e) { fail(e); $('#xout').innerHTML = ''; }
 }
 
@@ -517,19 +658,57 @@ function teamHtml() {
     return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot ${state}" aria-hidden="true"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ' <span class="tag">Chef</span>' : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span></span><b>${hm(today)}</b></button>`;
   }).join('');
   const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">Radius ${p.r} m · <a href="${mapUrl(p)}" target="_blank" rel="noopener">Karte</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${esc(p.name)} entfernen">✕</button></div>`).join('');
+  // Teamkarte: alle Stempel von heute, Etikett mit Vorname
+  const first = uid => (team.find(t => t.uid === uid)?.name || '?').split(' ')[0];
+  const todayLoc = teamStamps.filter(s => s.at >= t0 && s.loc && !s.deleted).map(s => ({ ...s, who: first(s.uid) }));
+  dayMap = { groups: mapGroups(todayLoc), path: false };
+  // Monatsabschluss: als Nächstes der Monat nach dem letzten Abschluss (anfangs der Vormonat), nie der laufende
+  const lk = lockMs(), cur = range('monat', Date.now()).from, next = range('monat', lk || cur - 1);
   return `<h1>Team</h1>
-    <div class="list">${rows || '<p class="muted item">Noch niemand da. Teile den Code unten.</p>'}</div>
-    <button class="btn" onclick="exportAllSheet()">Monat als PDF (alle)</button>
+    <div class="list">${rows || '<p class="muted item">Noch niemand da. Teile den Einladungslink unten.</p>'}</div>
+    ${todayLoc.length ? '<h2>Heute auf der Karte</h2><div id="daymap" class="daymap" aria-label="Karte mit allen Stempeln des Teams von heute"></div>' : ''}
+    ${changesHtml()}
+    <h2>Abrechnung</h2>
+    <div class="row2"><button class="btn" onclick="exportAllSheet('pdf')">Monat als PDF</button><button class="btn" onclick="exportAllSheet('csv')">Lexware (CSV)</button></div>
+    <div class="box">
+      <p class="small" style="margin-top:0">${lk ? `🔒 Abgeschlossen bis einschließlich <b>${monthName(lk - 1)}</b>. Diese Zeiten kann niemand mehr ändern.` : 'Noch kein Monat abgeschlossen. Nach dem Abschluss kann niemand mehr Zeiten in dem Monat ändern oder nachtragen.'}</p>
+      ${next.to <= cur ? `<button class="btn primary" onclick="lockMonth()">${monthName(next.from)} abschließen</button>` : ''}
+      ${lk ? `<button class="link" onclick="unlockMonth()">${monthName(lk - 1)} wieder öffnen</button>` : ''}
+    </div>
     <h2>Einladen</h2>
-    <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">Mitarbeiter öffnen die App, melden sich an und geben diesen Code ein.</p>
-      <div class="row2"><button class="btn" onclick="shareCode()">Code teilen</button><button class="btn" onclick="rotateCode()">Neuer Code</button></div></div>
+    <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">Teile den Link per WhatsApp. Wer ihn öffnet, hat den Code schon eingetragen.</p>
+      <div class="row2"><button class="btn" onclick="shareCode()">Link teilen</button><button class="btn" onclick="rotateCode()">Neuer Code</button></div></div>
     <h2>Stempelorte</h2>
     ${places ? `<div class="list">${places}</div>` : '<p class="muted">Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.</p>'}
     <button class="btn" onclick="placeSheet()">Stempelort hinzufügen</button>`;
 }
+// Änderungen im Blick: geänderte/nachgetragene Stempel und neue Urlaubs-/Krankeinträge der letzten 7 Tage
+function changesHtml() {
+  const since = Date.now() - 7 * 864e5, name = uid => team.find(t => t.uid === uid)?.name || 'Ehemalig';
+  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${NAMES[s.type]} ${clock(s.at)}</b><span class="muted small">${s.deleted ? '<span class="tag red">gelöscht</span>' : s.manual ? '<span class="tag orange">nachgetragen</span>' : `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>`}${s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
+  const ab = absences.filter(a => a.createdAt >= since && !a.deleted).map(a => ({ t: a.createdAt, html: `<button class="item" onclick="openMemberDay('${a.uid}', ${a.from})"><span class="t">${day(a.from)}</span><span class="grow"><b>${esc(name(a.uid))} · ${ABS[a.kind]}</b><span class="muted small">${a.to > a.from ? 'bis ' + day(a.to) + ' · ' : ''}${days(absenceDays([a], 0, Infinity).length)}${a.note ? ' · ' + esc(a.note) : ''}</span></span><span class="tag ${a.kind === 'krank' ? 'red' : 'blue'}">neu</span></button>` }));
+  const all = [...st, ...ab].sort((a, b) => b.t - a.t).slice(0, 15);
+  return `<h2>Änderungen, letzte 7 Tage</h2>${all.length ? `<div class="list">${all.map(x => x.html).join('')}</div>` : '<p class="muted small">Keine Änderungen. Alles wurde normal gestempelt.</p>'}`;
+}
+function openMemberDay(uid, t) { if (!team.some(m => m.uid === uid)) return; openMember(uid); view = { kind: 'tag', t }; render(); }
+async function lockMonth() {
+  const lk = lockMs(), next = range('monat', lk || range('monat', Date.now()).from - 1);
+  if (next.to > Date.now()) return toast('Der laufende Monat kann erst nach Monatsende abgeschlossen werden.', true);
+  if (!confirm(`${monthName(next.from)} abschließen? Danach kann niemand mehr Zeiten in diesem Monat ändern, nachtragen oder Urlaub eintragen.`)) return;
+  // lockStart = erster je abgeschlossener Monat, damit „wieder öffnen“ dort ganz aufhört statt ältere Monate zu sperren
+  const upd = { lockedUntil: fromMs(next.to) };
+  if (!firm.lockStart) upd.lockStart = fromMs(next.from);
+  try { await db.doc('firms/' + firm.id).update(upd); toast(monthName(next.from) + ' ist abgeschlossen'); } catch (e) { fail(e); }
+}
+async function unlockMonth() {
+  const lk = lockMs(), back = range('monat', lk - 1), del = firebase.firestore.FieldValue.delete;
+  if (!confirm(`${monthName(back.from)} wieder öffnen? Dann können die Zeiten darin wieder geändert werden.`)) return;
+  const all = back.from <= (firm.lockStart?.toMillis?.() || 0);
+  try { await db.doc('firms/' + firm.id).update(all ? { lockedUntil: del(), lockStart: del() } : { lockedUntil: fromMs(back.from) }); toast(monthName(back.from) + ' ist wieder offen'); } catch (e) { fail(e); }
+}
 function openMember(uid) {
   const m = team.find(t => t.uid === uid);
-  other = { uid, name: m.name, role: m.role, stamps: [], unsub: () => {} };
+  other = { uid, name: m.name, role: m.role, privacyAt: m.privacyAt?.toMillis?.() || null, stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
   view = { kind: 'woche', t: Date.now() };
   render(); $('#app').scrollTop = 0;
@@ -545,7 +724,7 @@ async function removeMember() {
   try { await db.doc(`firms/${firm.id}/members/${other.uid}`).delete(); closeMember(); } catch (e) { fail(e); }
 }
 async function shareCode() {
-  const text = `Zeiterfassung ${firm.name}: Öffne ${location.origin + location.pathname}, melde dich an und gib den Code ${firm.code} ein.`;
+  const text = `Zeiterfassung ${firm.name}: Tipp auf den Link, melde dich an und tritt bei. ${location.origin + location.pathname}?code=${firm.code}`;
   try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Einladung kopiert'); } catch { prompt('Einladung kopieren:', text); }
 }

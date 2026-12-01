@@ -55,4 +55,16 @@ const g = L.mapGroups([st('ende', 16, 0, 1, { loc: { lat: 50.8002, lng: 6.1 } })
   st('weiter', 12, 30, 1), st('pause', 13, 0, 1, { loc: bau, deleted: true })]);
 assert.deepStrictEqual(g.map(x => x.items.map(i => i.type)), [['start', 'ende'], ['pause']]);
 
+// Urlaub Fr 04.12. bis Di 08.12.2026: Wochenende zählt nicht = 3 Tage; gelöscht zählt nicht; Monatsgrenze schneidet ab
+const D = (day, mon = 11) => new Date(2026, mon, day).getTime();
+const abs = [{ id: 'u', kind: 'urlaub', from: D(4), to: D(8) }, { id: 'k', kind: 'krank', from: D(30, 10), to: D(1) }, { id: 'x', kind: 'krank', from: D(9), to: D(9), deleted: true }];
+const dez = L.range('monat', D(15));
+assert.deepStrictEqual(L.absenceDays(abs, dez.from, dez.to).map(d => new Date(d.t).getDate()), [1, 4, 7, 8]);
+assert.strictEqual(L.absSummary(L.absenceDays(abs, dez.from, dez.to)), 'Urlaub 3 Tage · Krank 1 Tag');
+// über die Zeitumstellung (So 25.10.2026) hinweg kein Tag doppelt oder verloren
+assert.strictEqual(L.absenceDays([{ kind: 'urlaub', from: D(23, 9), to: D(27, 9) }], 0, Infinity).length, 3);
+// CSV
+assert.strictEqual(L.hours(8.25 * 3600e3), '8,25');
+assert.strictEqual(L.csvLine(['Max; Muster', 'a"b', 3]), '"Max; Muster";"a""b";3');
+
 console.log('Alle Tests grün');
