@@ -278,7 +278,7 @@ function stempelnHtml() {
   const sub = state === 'pause' ? 'Pause seit ' + clock(pause.s) : state === 'arbeit' ? 'seit ' + clock(shift.start) + ' Uhr' : 'Heute gearbeitet: ' + hm(worked);
   const btns = state === 'aus'
     ? `<button class="big go" onclick="stamp('start')">Start</button>`
-    : `<div class="row2">${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">Weiter</button>` : `<button class="big pause" onclick="stamp('pause')">Pause</button>`}<button class="big stop" onclick="stamp('ende')">Feierabend</button></div>`;
+    : `<div class="row2"><button class="big stop" onclick="stamp('ende')">Feierabend</button>${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">Weiter</button>` : `<button class="big pause" onclick="stamp('pause')">Pause</button>`}</div>`;
   // Uhr und Knöpfe unten im Daumenbereich, Liste darüber
   return `<div class="stempeln">
     <div class="muted small">${esc(firm.name)}</div>
