@@ -396,15 +396,33 @@ function stempelnHtml() {
   </div>`;
 }
 
+// Wo das Handy beim Nachtragen/Ändern war, bezogen auf die Stempelorte („in Halle“, „6,1 km von Halle“)
+function editWhere(s) {
+  if (!s.editLoc) return '';
+  const chk = placeCheck(s.editLoc, firm.places);
+  return chk ? (chk.ok ? 'in ' + chk.place.name : dist(chk.dist) + ' von ' + chk.place.name) : 'Ort erfasst';
+}
+const fixText = ss => { const m = ss.find(x => x.manual) || ss.find(x => x.edited); if (!m) return ''; const w = editWhere(m); return (m.manual ? 'nachgetragen' : 'geändert') + (w ? ' (' + w + ')' : ''); };
+// Nachtragen/Ändern: Grund ist Pflicht (außer Chef), der Standort beim Eintragen wird mitgespeichert
+const NEED_REASON = 'Bitte einen Grund angeben, z. B. „Stempeln vergessen“. Den sieht der Chef.';
+const reasonOk = note => chef() || note.length >= 3;
+async function editLocation(btn) {
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Standort wird ermittelt …'; }
+  try { return await locate(); }
+  catch (e) { if (chef()) return null; throw new Error(locErr(e) + ' Ohne Standort kann nicht nachgetragen oder geändert werden.'); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
+}
 function stampRow(s) {
   const mark = s.deleted ? '<span class="tag red">gelöscht</span>'
     : s.manual ? '<span class="tag orange">nachgetragen</span>'
     : s.edited ? `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>` : '';
   const by = s.edited && s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : '';
   const where = s.place ? '📍 ' + esc(s.place) : s.loc ? (s.dist != null ? '📍 außerhalb, ' + dist(s.dist) : '📍 Standort') : s.manual ? '' : '📍 ohne Standort';
+  const ew = editWhere(s), ml = s.loc || s.editLoc;
   return `<div class="item ${s.deleted ? 'del' : ''}">
-    <button class="itemmain" onclick="editStamp('${s.id}')"><span class="t">${clock(s.at)}</span><span class="grow"><b>${NAMES[s.type]}</b><span class="muted small">${where} ${mark}${by}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>
-    ${s.loc && chef() ? `<a class="small" href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Karte</a>` : ''}
+    <button class="itemmain" onclick="editStamp('${s.id}')"><span class="t">${clock(s.at)}</span><span class="grow"><b>${NAMES[s.type]}</b><span class="muted small">${where} ${mark}${by}${ew ? ' · 📱 ' + esc(ew) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>
+    ${ml && chef() ? `<a class="small" href="${mapUrl(ml)}" target="_blank" rel="noopener">Karte</a>` : ''}
   </div>`;
 }
 
@@ -510,24 +528,28 @@ function editStamp(id) {
   openSheet(`<h2>${NAMES[s.type]} bearbeiten</h2>
     ${s.origAt ? `<p class="hint">Ursprünglich gestempelt: ${dateTime(s.origAt)} Uhr</p>` : ''}
     ${s.loc ? `<p class="hint">Gestempelt ${s.place ? 'bei ' + esc(s.place) : s.dist != null ? 'außerhalb' : 'mit Standort'} (±${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Auf der Karte</a></p>` : ''}
+    ${s.edited && s.editedAt ? `<p class="hint">${s.manual ? 'Nachgetragen' : 'Zuletzt geändert'} am ${dateTime(s.editedAt)} Uhr${s.editLoc ? `, ${esc(editWhere(s))} (±${s.editLoc.acc} m) · <a href="${mapUrl(s.editLoc)}" target="_blank" rel="noopener">Auf der Karte</a>` : ''}</p>` : ''}
     ${locked(s.at) ? `<p><b>${clock(s.at)} Uhr</b>, ${day(s.at)}${s.note ? ' · ' + esc(s.note) : ''}</p><p class="warn">${LOCKED_MSG}</p>` : `
     <label>Art<select id="etype">${Object.keys(NAMES).map(k => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${NAMES[k]}</option>`).join('')}</select></label>
     <label>Datum und Uhrzeit<input id="eat" type="datetime-local" value="${localInput(s.at)}"></label>
-    <label>Grund (sieht der Chef)<input id="enote" value="${esc(s.note || '')}" placeholder="z. B. Stempeln vergessen"></label>
-    <p class="hint">Jede Änderung wird markiert und ist für den Chef sichtbar.</p>
-    <button class="btn primary" onclick="saveEdit('${id}')">Speichern</button>
-    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false)">Wiederherstellen</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true)">Stempel löschen</button>`}`}`);
+    <label>Grund${chef() ? '' : ' (Pflicht)'}, sieht der Chef<input id="enote" value="${esc(s.note || '')}" placeholder="z. B. Stempeln vergessen"></label>
+    <p class="hint">Jede Änderung wird markiert. Der Chef sieht sie mit Grund und dem Ort, an dem du sie machst.</p>
+    <button class="btn primary" onclick="saveEdit('${id}', undefined, this)">Speichern</button>
+    ${s.deleted ? `<button class="btn" onclick="saveEdit('${id}', false, this)">Wiederherstellen</button>` : `<button class="btn danger" onclick="saveEdit('${id}', true, this)">Stempel löschen</button>`}`}`);
 }
-async function saveEdit(id, del) {
+async function saveEdit(id, del, btn) {
   const s = findStamp(id), at = new Date($('#eat').value).getTime();
   if (!at) return toast('Bitte Datum und Uhrzeit angeben.', true);
   if (locked(at)) return toast(LOCKED_MSG, true);
   const type = $('#etype').value, note = $('#enote').value.trim(), sameMinute = Math.floor(at / 60000) === Math.floor(s.at / 60000);
   if (del === undefined && sameMinute && type === s.type && note === (s.note || '')) return closeSheet();
-  const upd = { type, at: sameMinute ? s.raw.at : fromMs(at), note, edited: true, origAt: s.edited ? s.raw.origAt : s.raw.at, editedBy: me.uid, editedAt: TS() };
-  if (del !== undefined) upd.deleted = del;
-  try { await db.doc(`firms/${firm.id}/stamps/${id}`).update(upd); closeSheet(); toast(del ? 'Stempel gelöscht' : 'Gespeichert'); }
-  catch (e) { fail(e); }
+  if (!reasonOk(note)) { $('#enote').focus(); return toast(NEED_REASON, true); }
+  try {
+    const editLoc = await editLocation(btn);
+    const upd = { type, at: sameMinute ? s.raw.at : fromMs(at), note, edited: true, origAt: s.edited ? s.raw.origAt : s.raw.at, editedBy: me.uid, editedAt: TS(), editLoc };
+    if (del !== undefined) upd.deleted = del;
+    await db.doc(`firms/${firm.id}/stamps/${id}`).update(upd); closeSheet(); toast(del ? 'Stempel gelöscht' : 'Gespeichert');
+  } catch (e) { e.code ? fail(e) : toast(e.message, true); }
 }
 
 function addSheet() {
@@ -537,9 +559,9 @@ function addSheet() {
     <label>Was?<select id="mtype" onchange="manualFields()"><option value="schicht">Ganze Arbeitszeit</option>${Object.keys(NAMES).map(k => `<option value="${k}">Nur ${NAMES[k]}</option>`).join('')}</select></label>
     <label>Datum<input id="mdate" type="date" value="${date}"></label>
     <div id="mfields"></div>
-    <label>Grund (sieht der Chef)<input id="mnote" placeholder="z. B. Stempeln vergessen"></label>
-    <p class="hint">Nachgetragene Zeiten sind für den Chef als „nachgetragen“ markiert.</p>
-    <button class="btn primary" onclick="saveManual()">Speichern</button>`);
+    <label>Grund${chef() ? '' : ' (Pflicht)'}, sieht der Chef<input id="mnote" placeholder="z. B. Stempeln vergessen"></label>
+    <p class="hint">Nachgetragene Zeiten sind für den Chef als „nachgetragen“ markiert, mit Grund und dem Ort, an dem du sie einträgst.</p>
+    <button class="btn primary" onclick="saveManual(this)">Speichern</button>`);
   manualFields();
 }
 function manualFields() {
@@ -548,7 +570,7 @@ function manualFields() {
        <label>Pause in Minuten<input id="mpause" type="number" min="0" step="5" value="30" inputmode="numeric"></label>`
     : '<label>Uhrzeit<input id="mfrom" type="time" value="07:00"></label>';
 }
-async function saveManual() {
+async function saveManual(btn) {
   const kind = $('#mtype').value, date = $('#mdate').value, at = t => new Date(`${date}T${t}`).getTime();
   const from = at($('#mfrom').value);
   if (!date || !from) return toast('Bitte Datum und Uhrzeit angeben.', true);
@@ -564,10 +586,13 @@ async function saveManual() {
     list = [['start', from], ...(p ? [['pause', ps], ['weiter', ps + p]] : []), ['ende', to]];
   }
   const note = $('#mnote').value.trim(), uid = other ? other.uid : me.uid, b = db.batch();
-  for (const [type, t] of list) b.set(db.collection(`firms/${firm.id}/stamps`).doc(),
-    { uid, type, at: fromMs(t), loc: null, place: null, dist: null, edited: true, manual: true, origAt: null, editedBy: me.uid, editedAt: TS(), note });
-  try { await b.commit(); closeSheet(); toast('Nachgetragen'); view = { kind: 'tag', t: from }; render(); }
-  catch (e) { fail(e); }
+  if (!reasonOk(note)) { $('#mnote').focus(); return toast(NEED_REASON, true); }
+  try {
+    const editLoc = await editLocation(btn);
+    for (const [type, t] of list) b.set(db.collection(`firms/${firm.id}/stamps`).doc(),
+      { uid, type, at: fromMs(t), loc: null, place: null, dist: null, edited: true, manual: true, origAt: null, editedBy: me.uid, editedAt: TS(), note, editLoc });
+    await b.commit(); closeSheet(); toast('Nachgetragen'); view = { kind: 'tag', t: from }; render();
+  } catch (e) { e.code ? fail(e) : toast(e.message, true); }
 }
 
 // ---------- PDF ----------
@@ -583,7 +608,7 @@ async function makePdf(people, r, label, fileName) {
     doc.setFontSize(10); doc.text(`${firm.name} · ${label}`, 14, 25);
     const rows = sh.map(s => {
       const end = s.stamps.find(x => x.type === 'ende');
-      const hint = [s.stamps.some(x => x.manual) ? 'nachgetragen' : s.stamps.some(x => x.edited) ? 'geändert' : '', s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ');
+      const hint = [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ');
       return [s.start, [day(s.start), clock(s.start), s.running ? '' : s.unclosed ? '?' : clock(s.end), hm(s.pause), hm(s.work), placeText(s.stamps[0]) + (end ? ' / ' + placeText(end) : ''), hint]];
     }).concat(ad.map(a => [a.t, [day(a.t), '', '', '', '', '', ABS[a.kind] + ', ganztägig']]));
     const body = rows.sort((x, y) => x[0] - y[0]).map(x => x[1]);
@@ -601,7 +626,7 @@ function makeCsv(people, r, label, fileName) {
   for (const p of people) {
     const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to);
     const rows = sh.map(s => [s.start, [p.name, date(s.start), clock(s.start), s.running || s.unclosed ? '' : clock(s.end), hours(s.pause), hours(s.work), '',
-      [s.stamps.some(x => x.manual) ? 'nachgetragen' : s.stamps.some(x => x.edited) ? 'geändert' : '', s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
+      [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
       .concat(absenceDays(p.abs, r.from, r.to).map(a => [a.t, [p.name, date(a.t), '', '', '', '', ABS[a.kind], '']]));
     rows.sort((x, y) => x[0] - y[0]).forEach(x => lines.push(csvLine(x[1])));
   }
@@ -687,7 +712,7 @@ function teamHtml() {
 // Änderungen im Blick: geänderte/nachgetragene Stempel und neue Urlaubs-/Krankeinträge der letzten 7 Tage
 function changesHtml() {
   const since = Date.now() - 7 * 864e5, name = uid => team.find(t => t.uid === uid)?.name || 'Ehemalig';
-  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${NAMES[s.type]} ${clock(s.at)}</b><span class="muted small">${s.deleted ? '<span class="tag red">gelöscht</span>' : s.manual ? '<span class="tag orange">nachgetragen</span>' : `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>`}${s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
+  const st = changes.map(s => ({ t: s.editedAt || s.at, html: `<button class="item" onclick="openMemberDay('${s.uid}', ${s.at})"><span class="t">${day(s.at)}</span><span class="grow"><b>${esc(name(s.uid))} · ${NAMES[s.type]} ${clock(s.at)}</b><span class="muted small">${s.deleted ? '<span class="tag red">gelöscht</span>' : s.manual ? '<span class="tag orange">nachgetragen</span>' : `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>`}${s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : ''}${editWhere(s) ? ' · 📱 ' + esc(editWhere(s)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>` }));
   const ab = absences.filter(a => a.createdAt >= since && !a.deleted).map(a => ({ t: a.createdAt, html: `<button class="item" onclick="openMemberDay('${a.uid}', ${a.from})"><span class="t">${day(a.from)}</span><span class="grow"><b>${esc(name(a.uid))} · ${ABS[a.kind]}</b><span class="muted small">${a.to > a.from ? 'bis ' + day(a.to) + ' · ' : ''}${days(absenceDays([a], 0, Infinity).length)}${a.note ? ' · ' + esc(a.note) : ''}</span></span><span class="tag ${a.kind === 'krank' ? 'red' : 'blue'}">neu</span></button>` }));
   const all = [...st, ...ab].sort((a, b) => b.t - a.t).slice(0, 15);
   return `<h2>Änderungen, letzte 7 Tage</h2>${all.length ? `<div class="list">${all.map(x => x.html).join('')}</div>` : '<p class="muted small">Keine Änderungen. Alles wurde normal gestempelt.</p>'}`;

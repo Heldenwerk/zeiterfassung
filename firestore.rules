@@ -17,6 +17,8 @@ service cloud.firestore {
     // Monatsabschluss: alles vor lockedUntil (Firmen-Dokument) ist gesperrt
     function lockedUntil(f) { return get(firmPath(f)).data.get('lockedUntil', null); }
     function isOpen(f, t) { return lockedUntil(f) == null || t >= lockedUntil(f); }
+    // Nachtragen/Ändern: Mitarbeiter brauchen einen Grund und den Standort, an dem sie es eintragen (Chef nicht)
+    function justified(f) { return isChef(f) || (d().note is string && d().note.size() >= 3 && d().editLoc is map); }
 
     match /users/{u} {
       allow read, write: if signedIn() && uid() == u;
@@ -60,11 +62,11 @@ service cloud.firestore {
             && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited']))
           // Nachtragen: als nachgetragen markiert; für andere nur durch den Chef
           || (d().manual == true && d().edited == true && d().origAt == null && d().at is timestamp
-            && d().editedBy == uid() && d().editedAt == request.time && (d().uid == uid() || isChef(f)) && isOpen(f, d().at)
-            && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited', 'manual', 'origAt', 'editedBy', 'editedAt', 'note']))
+            && d().editedBy == uid() && d().editedAt == request.time && (d().uid == uid() || isChef(f)) && isOpen(f, d().at) && justified(f)
+            && d().keys().hasOnly(['uid', 'type', 'at', 'loc', 'place', 'dist', 'edited', 'manual', 'origAt', 'editedBy', 'editedAt', 'note', 'editLoc']))
         );
         allow update: if (isChef(f) || (isMember(f) && resource.data.uid == uid())) && stampType()
-          && changed().hasOnly(['type', 'at', 'note', 'edited', 'origAt', 'editedBy', 'editedAt', 'deleted'])
+          && changed().hasOnly(['type', 'at', 'note', 'edited', 'origAt', 'editedBy', 'editedAt', 'deleted', 'editLoc']) && justified(f)
           && d().at is timestamp && d().edited == true && d().editedBy == uid() && d().editedAt == request.time
           && d().origAt == (resource.data.edited == true ? resource.data.origAt : resource.data.at)
           && isOpen(f, d().at) && isOpen(f, resource.data.at);
