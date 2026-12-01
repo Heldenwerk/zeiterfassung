@@ -299,7 +299,7 @@ function stampRow(s) {
     : s.manual ? '<span class="tag orange">nachgetragen</span>'
     : s.edited ? `<span class="tag orange">geändert${s.origAt ? ', vorher ' + clock(s.origAt) : ''}</span>` : '';
   const by = s.edited && s.editedBy && s.editedBy !== s.uid ? ' <span class="tag">vom Chef</span>' : '';
-  const where = s.place ? '📍 ' + esc(s.place) : s.loc ? `📍 außerhalb${s.dist != null ? ', ' + dist(s.dist) : ''}` : s.manual ? '' : '📍 ohne Standort';
+  const where = s.place ? '📍 ' + esc(s.place) : s.loc ? (s.dist != null ? '📍 außerhalb, ' + dist(s.dist) : '📍 Standort') : s.manual ? '' : '📍 ohne Standort';
   return `<div class="item ${s.deleted ? 'del' : ''}">
     <button class="itemmain" onclick="editStamp('${s.id}')"><span class="t">${clock(s.at)}</span><span class="grow"><b>${NAMES[s.type]}</b><span class="muted small">${where} ${mark}${by}${s.note ? ' · ' + esc(s.note) : ''}</span></span></button>
     ${s.loc && chef() ? `<a class="small" href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Karte</a>` : ''}
@@ -355,7 +355,7 @@ function editStamp(id) {
   if (!s) return;
   openSheet(`<h2>${NAMES[s.type]} bearbeiten</h2>
     ${s.origAt ? `<p class="hint">Ursprünglich gestempelt: ${dateTime(s.origAt)} Uhr</p>` : ''}
-    ${s.loc ? `<p class="hint">Gestempelt bei: ${s.place ? esc(s.place) : 'außerhalb'} (± ${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Auf der Karte</a></p>` : ''}
+    ${s.loc ? `<p class="hint">Gestempelt ${s.place ? 'bei ' + esc(s.place) : s.dist != null ? 'außerhalb' : 'mit Standort'} (±${s.loc.acc} m) · <a href="${mapUrl(s.loc)}" target="_blank" rel="noopener">Auf der Karte</a></p>` : ''}
     <label>Art<select id="etype">${Object.keys(NAMES).map(k => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${NAMES[k]}</option>`).join('')}</select></label>
     <label>Datum und Uhrzeit<input id="eat" type="datetime-local" value="${localInput(s.at)}"></label>
     <label>Grund (sieht der Chef)<input id="enote" value="${esc(s.note || '')}" placeholder="z. B. Stempeln vergessen"></label>
@@ -414,7 +414,7 @@ async function saveManual() {
 }
 
 // ---------- PDF ----------
-const placeText = s => s ? (s.place || (s.loc ? 'außerhalb' + (s.dist != null ? ' ' + dist(s.dist) : '') : s.manual ? 'nachgetragen' : '–')) : '';
+const placeText = s => s ? (s.place || (s.loc ? (s.dist != null ? 'außerhalb ' + dist(s.dist) : 'Standort') : s.manual ? 'nachgetragen' : '–')) : '';
 async function makePdf(people, r, label, fileName) {
   if (!window.jspdf?.jsPDF) return toast('Das PDF-Modul ist nicht geladen. Öffne die App einmal mit Internet.', true);
   const doc = new jspdf.jsPDF();
