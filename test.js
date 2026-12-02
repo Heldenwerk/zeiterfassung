@@ -99,6 +99,20 @@ assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 7, 20)], T(17), 
 assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 16, 0)], T(17))[0].work), '9:00 h');
 assert.strictEqual(L.current([st('start', 7, 0), st('ende', 16, 0)], T(17), 30).state, 'aus');
 
+// Feiertage Rheinland-Pfalz und NRW (gleiche Liste), Ostern 2026 = 5. April, 2027 = 28. März
+const ft = y => Object.values(L.feiertage(y)).length;
+assert.strictEqual(ft(2026), 11);
+const F = (y, m, d) => L.feiertag(new Date(y, m - 1, d, 10).getTime());
+assert.strictEqual(F(2026, 4, 3), 'Karfreitag'); assert.strictEqual(F(2026, 4, 6), 'Ostermontag');
+assert.strictEqual(F(2026, 5, 14), 'Christi Himmelfahrt'); assert.strictEqual(F(2026, 5, 25), 'Pfingstmontag');
+assert.strictEqual(F(2026, 6, 4), 'Fronleichnam'); assert.strictEqual(F(2026, 11, 1), 'Allerheiligen');
+assert.strictEqual(F(2026, 12, 25), '1. Weihnachtstag'); assert.strictEqual(F(2027, 3, 26), 'Karfreitag');
+assert.strictEqual(F(2026, 12, 24), null); assert.strictEqual(F(2026, 10, 31), null);   // Heiligabend und Reformationstag nicht
+// Urlaub über Weihnachten: nur Werktage ohne Feiertag (24., 28.), Feiertag gilt nicht als „nicht gestempelt“
+assert.deepStrictEqual(L.absenceDays([{ kind: 'urlaub', from: D(24), to: D(28) }], D(1), D(31)).map(d => new Date(d.t).getDate()), [24, 28]);
+assert.ok(!L.review([], [], D(25), D(26), { now: D(27) }).items.some(i => i.kind === 'missing'));
+assert.strictEqual(L.todayStatus([{ uid: 'x', joined: D(1, 10) }], [], [], T(10, 0, 25))[0].state, 'feiertag');
+
 // Übersicht für Chefs: wer ist heute da, Urlaub, krank, fehlt (1.12.2026 ist ein Dienstag)
 const M = uid => ({ uid, joined: D(1, 10) });
 const heute = [

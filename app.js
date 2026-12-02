@@ -539,7 +539,7 @@ function zeitenHtml(list, who) {
     const raw = list.filter(s => s.at >= r.from && s.at < r.to).sort((a, b) => a.at - b.at);
     const pause = sh.reduce((n, s) => n + s.pause, 0);
     dayMap = { groups: mapGroups(raw), path: true };
-    body = (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
+    body = (feiertag(r.from) ? `<div class="list">${ftRow(r.from)}</div>` : '') + (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
       + (raw.length ? `${dayMap.groups.length ? `<div id="daymap" class="daymap" aria-label="${t('Karte mit den Stempelorten des Tages')}"></div>` : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">${t(sh.some(s => s.pauschal) ? 'Pause gesamt: {h} (pauschal)' : 'Pause gesamt: {h}', { h: hmL(pause) })}</p>` : ''}`
         : ad.length ? '' : rv?.items.some(i => i.kind === 'missing') ? `<div class="list">${missRow(r.from)}</div>` : `<p class="muted center">${t('Keine Stempel an diesem Tag.')}</p>`);
   } else {
@@ -547,8 +547,10 @@ function zeitenHtml(list, who) {
     const at = k => { if (!rows.has(k)) rows.set(k, { ss: [], ad: [] }); return rows.get(k); };
     for (const s of sh) at(dayStart(s.start)).ss.push(s);
     for (const a of ad) at(a.t).ad.push(a);
+    // Feiertage an Werktagen, an denen nicht gearbeitet wurde
+    for (let d = r.from; d < r.to; d = dayStart(d + 36 * 3600e3)) { const wd = new Date(d).getDay(); if (wd && wd !== 6 && feiertag(d) && !rows.get(d)?.ss.length) at(d).ft = true; }
     if (rv) for (const i of rv.items) if (i.kind === 'missing') at(i.t).miss = true;
-    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list, dayLevel(k)) : '') + x.ad.map(absRow).join('') + (x.miss ? missRow(k) : '')).join('')}</div>` : `<p class="muted center">${t('Keine Zeiten in diesem Zeitraum.')}</p>`;
+    body = rows.size ? `<div class="list">${[...rows].sort((x, y) => x[0] - y[0]).map(([k, x]) => (x.ss.length ? dayRow(k, x.ss, list, dayLevel(k)) : '') + x.ad.map(absRow).join('') + (x.ft ? ftRow(k) : '') + (x.miss ? missRow(k) : '')).join('')}</div>` : `<p class="muted center">${t('Keine Zeiten in diesem Zeitraum.')}</p>`;
   }
   const admin = who && who.uid !== me.uid ? `<h2>${t('Mitarbeiter')}</h2>
     <p class="muted small">${who.privacyAt ? t('Datenschutz-Hinweis bestätigt am {d} Uhr.', { d: dateTime(who.privacyAt) }) : t('Datenschutz-Hinweis noch nicht bestätigt.')}</p>
@@ -567,6 +569,9 @@ function zeitenHtml(list, who) {
     <div class="row2"><button class="btn" onclick="addSheet()">${t('Zeit nachtragen')}</button><button class="btn" onclick="exportPdf()">${t('PDF teilen')}</button></div>
     <button class="btn" onclick="absSheet()">${t('Urlaub oder krank eintragen')}</button>
     ${admin}`;
+}
+function ftRow(k) {
+  return `<div class="item"><span class="t">${day(k)}</span><span class="grow"><b>${t(feiertag(k))}</b><span class="muted small">${t('Feiertag')}</span></span><span class="tag">${t('Feiertag')}</span></div>`;
 }
 function absRow(d) {
   return `<button class="item" onclick="absEdit('${d.id}')"><span class="t">${day(d.t)}</span><span class="grow"><b>${ab(d.kind)}</b><span class="muted small">${t('ganztägig')}</span></span><span class="tag ${d.kind === 'krank' ? 'red' : 'blue'}">${ab(d.kind)}</span></button>`;
@@ -939,7 +944,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
@@ -958,13 +963,13 @@ function ueMove(n) { ueView.t = moveRange(ueView.kind, ueView.t, n); render(); }
 // Antippen: Zeiten des Mitarbeiters im selben Zeitraum
 function ueMember(uid) { tab = 'team'; openMember(uid); view = { ...ueView }; render(); }
 const UE = {
-  da: ['tag green', 'Da'], feierabend: ['tag', 'Feierabend'], urlaub: ['tag blue', 'Urlaub'], krank: ['tag red', 'Krank'], fehlt: ['tag orange', 'Fehlt'], frei: ['tag', 'frei'],
+  da: ['tag green', 'Da'], feierabend: ['tag', 'Feierabend'], urlaub: ['tag blue', 'Urlaub'], krank: ['tag red', 'Krank'], fehlt: ['tag orange', 'Fehlt'], frei: ['tag', 'frei'], feiertag: ['tag', 'Feiertag'],
 };
 function uebersichtHtml() {
   const mem = ueMembers(), name = uid => team.find(m => m.uid === uid)?.name || '?';
   const heute = todayStatus(mem, teamStamps, absences, Date.now(), pauschal());
   const n = st => heute.filter(x => x.state === st).length;
-  const order = ['da', 'feierabend', 'urlaub', 'krank', 'fehlt', 'frei'];
+  const order = ['da', 'feierabend', 'urlaub', 'krank', 'fehlt', 'feiertag', 'frei'];
   const info = x => x.state === 'da' ? t('seit {c}', { c: clock(x.since) }) + (x.pause ? ' · ' + t('in Pause') : '')
     : x.state === 'feierabend' ? t('{a} bis {b}', { a: clock(x.since), b: clock(x.until) })
     : x.state === 'fehlt' ? t('nicht eingestempelt') : '';
@@ -991,7 +996,7 @@ function uebersichtHtml() {
       <p class="muted small legend">${t('Punkt = Zeitraum: grün alles normal, orange nachgetragen, geändert oder ohne Standort, rot gelöscht oder nicht gestempelt.')}</p>`;
   }
   return `<h1>${t('Übersicht')}</h1>
-    <h2>${t('Heute, {d}', { d: day(Date.now()) })}</h2>
+    <h2>${t('Heute, {d}', { d: day(Date.now()) })}${feiertag(Date.now()) ? ' · ' + t(feiertag(Date.now())) : ''}</h2>
     <div class="zahlen">
       <div class="zahl gruen"><b>${n('da') + n('feierabend')}</b><span>${t('Da')}</span></div>
       <div class="zahl blau"><b>${n('urlaub')}</b><span>${t('Urlaub')}</span></div>

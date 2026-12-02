@@ -50,6 +50,25 @@ function current(stamps, now = Date.now(), pauschal = 0) {
 
 function dayStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
 
+// Gesetzliche Feiertage, gleiche Liste für Rheinland-Pfalz (Heldenwerker) und NRW (Gymstar).
+// shortcut: andere Bundesländer weichen ab (z. B. Reformationstag), bei einer Firma dort pro Firma einstellbar machen
+const FT_CACHE = {};
+function feiertage(y) {
+  if (FT_CACHE[y]) return FT_CACHE[y];
+  // Ostersonntag nach Meeus/Jones/Butcher
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const om = Math.floor((h + l - 7 * m + 114) / 31), od = (h + l - 7 * m + 114) % 31 + 1;
+  const ostern = (n) => new Date(y, om - 1, od + n).getTime();
+  const fest = (mo, da) => new Date(y, mo - 1, da).getTime();
+  return FT_CACHE[y] = {
+    [fest(1, 1)]: 'Neujahr', [ostern(-2)]: 'Karfreitag', [ostern(1)]: 'Ostermontag', [fest(5, 1)]: 'Tag der Arbeit',
+    [ostern(39)]: 'Christi Himmelfahrt', [ostern(50)]: 'Pfingstmontag', [ostern(60)]: 'Fronleichnam',
+    [fest(10, 3)]: 'Tag der Deutschen Einheit', [fest(11, 1)]: 'Allerheiligen', [fest(12, 25)]: '1. Weihnachtstag', [fest(12, 26)]: '2. Weihnachtstag',
+  };
+}
+const feiertag = t => feiertage(new Date(t).getFullYear())[dayStart(t)] || null;
+
 // Zeitraum 'tag' | 'woche' (Mo bis So) | 'monat', der t enthält
 function range(kind, t) {
   const d = new Date(dayStart(t));
@@ -113,7 +132,7 @@ function absenceDays(abs, from, to) {
     if (a.deleted) continue;
     for (let t = dayStart(Math.max(a.from, from)); t <= a.to && t < to; t = dayStart(t + 36 * 3600e3)) {   // +36 h, dann Tagesanfang: sicher über Zeitumstellung
       const wd = new Date(t).getDay();
-      if (wd !== 0 && wd !== 6) out.push({ t, kind: a.kind, id: a.id });
+      if (wd !== 0 && wd !== 6 && !feiertag(t)) out.push({ t, kind: a.kind, id: a.id });   // Feiertag kostet keinen Urlaubstag
     }
   }
   return out.sort((x, y) => x.t - y.t);
@@ -149,7 +168,7 @@ function review(stamps, abs, from, to, { now = Date.now(), joined = 0, anywhere 
   const today = dayStart(now);
   for (let d = Math.max(from, joined ? dayStart(joined) : 0); d < to && d < today; d = dayStart(d + 36 * 3600e3)) {
     const wd = new Date(d).getDay();
-    if (wd !== 0 && wd !== 6 && !absent.has(d) && !worked.has(d)) items.push({ t: d, level: 'bad', kind: 'missing' });
+    if (wd !== 0 && wd !== 6 && !feiertag(d) && !absent.has(d) && !worked.has(d)) items.push({ t: d, level: 'bad', kind: 'missing' });
   }
   items.sort((a, b) => a.t - b.t);
   return { level: items.reduce((m, i) => LEVEL[i.level] > LEVEL[m] ? i.level : m, 'ok'), items };
@@ -165,6 +184,7 @@ function todayStatus(members, stamps, abs, now = Date.now(), pauschal = 0) {
     if (state !== 'aus') return { uid: m.uid, state: 'da', since: shift.start, pause: state === 'pause' };
     const done = shifts(mine, now, pauschal).filter(s => s.start >= t0 && s.start < now);
     if (done.length) return { uid: m.uid, state: 'feierabend', since: done[0].start, until: done[done.length - 1].end };
+    if (feiertag(now)) return { uid: m.uid, state: 'feiertag', name: feiertag(now) };
     const ab = absenceDays(abs.filter(a => a.uid === m.uid), t0, range('tag', now).to)[0];
     if (ab) return { uid: m.uid, state: ab.kind };
     const frei = wd === 0 || wd === 6 || (m.joined && dayStart(m.joined) > t0);
@@ -208,4 +228,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, feiertage, feiertag, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
