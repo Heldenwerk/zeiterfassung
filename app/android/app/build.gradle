@@ -7,8 +7,10 @@ android {
         applicationId "de.gymstar.zeiterfassung"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Nummer aus GitHub Actions (Laufnummer), lokal 1
+        def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode run
+        versionName "1.0." + run
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +18,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Upload-Schlüssel nur aus Umgebungsvariablen (GitHub-Secrets), nie im Repo
+    signingConfigs {
+        upload {
+            def p12 = System.getenv("ANDROID_UPLOAD_P12_FILE")
+            if (p12) {
+                storeFile file(p12)
+                storeType "pkcs12"
+                storePassword System.getenv("ANDROID_UPLOAD_PASSWORD")
+                keyAlias "upload"
+                keyPassword System.getenv("ANDROID_UPLOAD_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("ANDROID_UPLOAD_P12_FILE")) signingConfig signingConfigs.upload
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

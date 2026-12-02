@@ -12,6 +12,17 @@
 		<string>ru</string>
 		<string>uk</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.354701188800-ehtji6rdp1vsjn6h8f9ep05k9l8c2i5q</string>
+			</array>
+		</dict>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Die App erinnert dich ans Ein- und Ausstempeln, wenn du an einem Stempelort ankommst oder wegfährst. Dein Standort wird dafür nicht gespeichert.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

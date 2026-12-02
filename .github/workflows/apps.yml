@@ -1,10 +1,20 @@
 # Baut die Store-Apps. Die Web-App selbst braucht das nicht, sie geht über GitHub Pages live.
+# Push auf store-apps: Tests und Probe-Build. Tag app-v… (z. B. app-v1.0.3): zusätzlich signieren und hochladen
+# (Android in den internen Test, iPhone nach TestFlight).
 name: Apps
 on:
   push:
     branches: [store-apps]
+    tags: ['app-v*']
     paths: ['app/**', '.github/workflows/apps.yml']
   workflow_dispatch:
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/app-v') }}
 
 jobs:
   android:
@@ -20,6 +30,18 @@ jobs:
       - name: Tests Hallenwecker
         run: chmod +x gradlew && ./gradlew --no-daemon :hallenwecker:testDebugUnitTest assembleDebug
         working-directory: app/android
+      - name: Signieren und in den internen Test hochladen
+        if: env.RELEASE == 'true'
+        env:
+          P12_B64: ${{ secrets.ANDROID_UPLOAD_P12 }}
+          ANDROID_UPLOAD_PASSWORD: ${{ secrets.ANDROID_UPLOAD_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          echo "$P12_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+          export ANDROID_UPLOAD_P12_FILE="$RUNNER_TEMP/upload.p12"
+          ./gradlew --no-daemon bundleRelease
+          node ../scripts/play-upload.mjs app/build/outputs/bundle/release/app-release.aab internal
+        working-directory: app/android
 
   ios:
     runs-on: macos-latest
@@ -33,6 +55,26 @@ jobs:
       - run: npm ci && npx cap sync ios
         working-directory: app
       - name: Bauen (Simulator, ohne Signatur)
+        if: env.RELEASE != 'true'
         run: |
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*Hallenwecker|BUILD (SUCCEEDED|FAILED)"
+        working-directory: app/ios/App
+      - name: Archivieren, signieren und nach TestFlight hochladen
+        if: env.RELEASE == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" $AUTH \
+            DEVELOPMENT_TEAM=4H4GK7R6KQ CODE_SIGN_STYLE=Automatic PRODUCT_BUNDLE_IDENTIFIER=de.gymstar.zeiterfassung \
+            MARKETING_VERSION=1.0 CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER archive | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportOptionsPlist ../ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" $AUTH | grep -E "error:|EXPORT (SUCCEEDED|FAILED)"
+          xcrun altool --upload-app -f "$RUNNER_TEMP/export/App.ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
         working-directory: app/ios/App
