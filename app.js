@@ -281,6 +281,7 @@ function setTab(tb) {
   if (other && tb !== 'team') closeMember(true);
   if (tb === 'zeiten' && tab !== 'zeiten') view = { kind: 'tag', t: Date.now() };
   tab = tb; render(); $('#app').scrollTop = 0;
+  if (tb === 'konto') syncHallen();   // Berechtigung kann sich in den Einstellungen geändert haben
 }
 function render() {
   if (!firm) return;
@@ -912,7 +913,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '26';
+const APP_VERSION = '27';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
@@ -966,6 +967,7 @@ function hallenListen() {
   nativePlugin('Hallenwecker')?.addListener?.('reminderTap', e => hallenTap(e.firmId));
   // zurück in der App: Berechtigung kann sich in den Einstellungen geändert haben
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncHallen(); });
+  document.addEventListener('resume', () => syncHallen());   // Capacitor meldet so die Rückkehr in die App
 }
 function hallenTap(id) {
   if (!firms.length) return ls('firm', id);   // App startet noch: loadFirms nimmt dann diese Firma
