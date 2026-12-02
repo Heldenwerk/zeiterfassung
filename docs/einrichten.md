@@ -61,3 +61,20 @@ Einladungslink öffnen (Code ist dann schon eingetragen) → am iPhone in Safari
 
 * `node test.js` prüft die Rechenlogik.
 * Nach Änderungen die `?v=` Nummern in `index.html` und `CACHE` in `sw.js` hochzählen, damit Handys die neue Version laden.
+
+## Apps (App Store und Google Play)
+
+Die Apps sind nur eine Hülle (Ordner `app/`, Capacitor). Sie laden die Live-Seite, darum gilt:
+
+* **Änderungen an der Web-App** (alles außerhalb von `app/`) kommen wie bisher über GitHub Pages sofort auf alle Handys, auch in die Apps. Kein Store-Update nötig.
+* **Neuer Store-Build** nur bei Änderungen in `app/` (Hallenwecker, Anmeldung, Symbole, Berechtigungen): Tag setzen und hochladen, zum Beispiel `git tag -a app-v1.0.5 -m "…"` und `git push origin app-v1.0.5`. GitHub Actions (`.github/workflows/apps.yml`) baut dann Android und iPhone, lädt Android in den **internen Test** der Play Console und das iPhone nach **TestFlight**. Ohne Tag prüft jeder Push nur Tests und Build.
+* Gerätetest: Android über den internen Test (Link in der Play Console), iPhone über die TestFlight-App.
+* Freigabe für alle: in der Play Console die Version von „Interner Test“ in „Produktion“ übernehmen, in App Store Connect den Build zur Prüfung einreichen. Verteilt wird nur an die eigenen Leute (Apple: nicht gelistete App, Google: Link).
+
+**Schlüssel** (nie im Repo, alle auch im Key-Tresor):
+
+* GitHub-Secrets: `ANDROID_UPLOAD_P12`, `ANDROID_UPLOAD_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
+* Android-Upload-Schlüssel `~/.googleplay/upload.p12` (Passwort in `upload.env`). Geht er verloren, kann nur der Google-Support ihn zurücksetzen.
+* Apple: Team GYMSTAR GmbH (4H4GK7R6KQ), App-ID `de.gymstar.zeiterfassung`, Services-ID `de.gymstar.zeiterfassung.web`, Sign-in-with-Apple-Schlüssel `DAK62782F6`.
+
+**Hallenwecker:** Die Stempelorte werden als Geofences aufs Handy gegeben (`native.js` → Plugin `app/plugins/hallenwecker`). Das Handy erinnert beim Ankommen ohne Einstempeln und beim Wegfahren mit Einstempeln, höchstens einmal pro Ort und Art in 30 Minuten. Der Standort geht dabei nirgendwohin.
