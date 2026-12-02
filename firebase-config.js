@@ -9,5 +9,5 @@ window.FIREBASE_CONFIG = {
   appId: "1:354701188800:web:efce1ec2013d075b555725",
 };
 
-// Apple-Login erst einschalten, wenn der Apple-Entwickler-Account in Firebase hinterlegt ist (docs/einrichten.md).
-window.APPLE_LOGIN = false;
+// Apple-Login: Services-ID de.gymstar.zeiterfassung.web, Schlüssel DAK62782F6 in Firebase hinterlegt (02.12.2026).
+window.APPLE_LOGIN = true;
