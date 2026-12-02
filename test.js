@@ -99,6 +99,32 @@ assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 7, 20)], T(17), 
 assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 16, 0)], T(17))[0].work), '9:00 h');
 assert.strictEqual(L.current([st('start', 7, 0), st('ende', 16, 0)], T(17), 30).state, 'aus');
 
+// Übersicht für Chefs: wer ist heute da, Urlaub, krank, fehlt (1.12.2026 ist ein Dienstag)
+const M = uid => ({ uid, joined: D(1, 10) });
+const heute = [
+  { uid: 'a', type: 'start', at: T(7, 0, 1) },
+  { uid: 'b', type: 'start', at: T(7, 0, 1) }, { uid: 'b', type: 'pause', at: T(9, 30, 1) },
+  { uid: 'f', type: 'start', at: T(6, 0, 1) }, { uid: 'f', type: 'ende', at: T(9, 0, 1) },
+];
+const abw = [{ uid: 'c', kind: 'urlaub', from: D(1), to: D(1) }, { uid: 'd', kind: 'krank', from: D(1), to: D(2) }];
+const ts = Object.fromEntries(L.todayStatus([M('a'), M('b'), M('c'), M('d'), M('e'), M('f'), { uid: 'g', joined: D(2) }], heute, abw, T(10, 0, 1)).map(x => [x.uid, x]));
+assert.deepStrictEqual(Object.fromEntries(Object.entries(ts).map(([k, v]) => [k, v.state])), { a: 'da', b: 'da', c: 'urlaub', d: 'krank', e: 'fehlt', f: 'feierabend', g: 'frei' });
+assert.strictEqual(ts.a.since, T(7, 0, 1)); assert.strictEqual(ts.b.pause, true); assert.strictEqual(ts.f.until, T(9, 0, 1));
+assert.strictEqual(L.todayStatus([M('e')], [], [], T(10, 0, 5))[0].state, 'frei');   // Samstag
+
+// Statistik eines Zeitraums: Stunden, Tage, Ø Beginn, Urlaub/Krank, Tage über 10 h, Prüfpunkt
+const woche = L.range('woche', T(12, 0, 1));
+const sa = [
+  { uid: 'a', type: 'start', at: T(7, 0, 1) }, { uid: 'a', type: 'ende', at: T(16, 0, 1) },
+  { uid: 'a', type: 'start', at: T(7, 10, 2) }, { uid: 'a', type: 'ende', at: T(18, 30, 2) },
+];
+const stat = L.teamStats([M('a'), M('e')], sa, [{ uid: 'a', kind: 'urlaub', from: D(3), to: D(3) }], woche.from, woche.to, { now: T(12, 0, 6), pauschal: 30 });
+const ra = stat.rows.find(r => r.uid === 'a'), re = stat.rows.find(r => r.uid === 'e');
+assert.strictEqual(L.hm(ra.work), '19:20 h'); assert.strictEqual(ra.days, 2); assert.strictEqual(ra.avgStart, 7 * 60 + 5);
+assert.strictEqual(ra.urlaub, 1); assert.strictEqual(ra.krank, 0); assert.strictEqual(ra.over10, 1); assert.strictEqual(ra.level, 'bad');
+assert.strictEqual(re.work, 0); assert.strictEqual(re.days, 0); assert.strictEqual(re.avgStart, null);
+assert.strictEqual(L.hm(stat.total.work), '19:20 h'); assert.strictEqual(L.hm(stat.total.avgPerDay), '9:40 h'); assert.strictEqual(stat.total.urlaub, 1); assert.strictEqual(stat.total.over10, 1);
+
 // Überall stempeln: Chefs immer, Mitarbeiter nur mit Freigabe
 assert.strictEqual(L.mayStampAnywhere({ role: 'chef' }), true);
 assert.strictEqual(L.mayStampAnywhere({ role: 'team', anywhere: true }), true);

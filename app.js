@@ -171,6 +171,7 @@ async function loadFirms(pick) {
   if (inv) ls('invite', '');
   if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; syncHallen(); return; }
   useFirm(pick || ls('firm') || firms[0].id);
+  if (!loadFirms.done) { loadFirms.done = true; if (chef()) setTab('uebersicht'); }
   if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
 }
 
@@ -200,7 +201,7 @@ function useFirm(id) {
     subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 8 * 864e5)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
     subs.push(F.collection('stamps').where('editedAt', '>=', fromMs(Date.now() - 7 * 864e5)).onSnapshot(s => { changes = s.docs.map(toStamp); render(); }, fail));
   }
-  if (tab === 'team' && !chef()) tab = 'stempeln';
+  if ((tab === 'team' || tab === 'uebersicht') && !chef()) tab = 'stempeln';
   checkLocPermission();
   render();
 }
@@ -283,6 +284,7 @@ async function createFirm() {
 function setTab(tb) {
   if (other && tb !== 'team') closeMember(true);
   if (tb === 'zeiten' && tab !== 'zeiten') view = { kind: 'tag', t: Date.now() };
+  if (tb === 'uebersicht') ueData.key = '';   // beim Öffnen frisch laden
   tab = tb; render(); $('#app').scrollTop = 0;
   if (tb === 'konto') syncHallen();   // Berechtigung kann sich in den Einstellungen geändert haben
 }
@@ -294,7 +296,8 @@ function render() {
   tabs.hidden = false;
   tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
   tabs.querySelector('[data-tab=team]').hidden = !chef();
-  $('#app').innerHTML = tab === 'stempeln' ? stempelnHtml() : tab === 'zeiten' ? zeitenHtml(stamps) : tab === 'team' ? teamHtml() : kontoHtml();
+  tabs.querySelector('[data-tab=uebersicht]').hidden = !chef();
+  $('#app').innerHTML = tab === 'stempeln' ? stempelnHtml() : tab === 'zeiten' ? zeitenHtml(stamps) : tab === 'team' ? teamHtml() : tab === 'uebersicht' ? uebersichtHtml() : kontoHtml();
   if (kontoTeil && !$('#sheet').hidden) kontoOpen(kontoTeil);   // offenes Konto-Fenster aktuell halten
   if ($('#daymap')) drawDayMap(dayMap);
 }
@@ -936,7 +939,72 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '29';
+const APP_VERSION = '30';
+// ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
+let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
+const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
+// Stempel des Zeitraums einmal laden (teamStamps reicht nur 8 Tage zurück)
+async function ueLoad(r) {
+  const key = firm.id + ':' + r.from + ':' + r.to;
+  if (ueData.key === key) return;
+  ueData = { key, stamps: null };
+  try {
+    const s = await db.collection(`firms/${firm.id}/stamps`).where('at', '>=', fromMs(r.from)).where('at', '<', fromMs(r.to)).get();
+    if (ueData.key === key) { ueData.stamps = s.docs.map(toStamp); if (tab === 'uebersicht') render(); }
+  } catch (e) { fail(e); }
+}
+function ueKind(k) { ueView.kind = k; render(); }
+function ueMove(n) { ueView.t = moveRange(ueView.kind, ueView.t, n); render(); }
+// Antippen: Zeiten des Mitarbeiters im selben Zeitraum
+function ueMember(uid) { tab = 'team'; openMember(uid); view = { ...ueView }; render(); }
+const UE = {
+  da: ['tag green', 'Da'], feierabend: ['tag', 'Feierabend'], urlaub: ['tag blue', 'Urlaub'], krank: ['tag red', 'Krank'], fehlt: ['tag orange', 'Fehlt'], frei: ['tag', 'frei'],
+};
+function uebersichtHtml() {
+  const mem = ueMembers(), name = uid => team.find(m => m.uid === uid)?.name || '?';
+  const heute = todayStatus(mem, teamStamps, absences, Date.now(), pauschal());
+  const n = st => heute.filter(x => x.state === st).length;
+  const order = ['da', 'feierabend', 'urlaub', 'krank', 'fehlt', 'frei'];
+  const info = x => x.state === 'da' ? t('seit {c}', { c: clock(x.since) }) + (x.pause ? ' · ' + t('in Pause') : '')
+    : x.state === 'feierabend' ? t('{a} bis {b}', { a: clock(x.since), b: clock(x.until) })
+    : x.state === 'fehlt' ? t('nicht eingestempelt') : '';
+  const heuteRows = heute.slice().sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || name(a.uid).localeCompare(name(b.uid)))
+    .map(x => `<button class="item" onclick="ueMember('${x.uid}')"><span class="grow"><b>${esc(name(x.uid))}</b>${info(x) ? `<span class="muted small">${info(x)}</span>` : ''}</span><span class="${UE[x.state][0]}">${t(UE[x.state][1])}</span></button>`).join('');
+  const r = range(ueView.kind, ueView.t);
+  ueLoad(r);
+  let stat = `<p class="muted center">${t('Lädt …')}</p>`;
+  if (ueData.stamps) {
+    const s = teamStats(mem, ueData.stamps, absences, r.from, r.to, { pauschal: pauschal() }), T = s.total;
+    const zeile = x => [
+      daysL(x.days), x.avgStart != null ? t('Ø ab {c}', { c: `${String(Math.floor(x.avgStart / 60)).padStart(2, '0')}:${String(x.avgStart % 60).padStart(2, '0')}` }) : '',
+      x.urlaub ? t('Urlaub') + ' ' + x.urlaub : '', x.krank ? t('Krank') + ' ' + x.krank : '', x.over10 ? t('{n}× über 10 h', { n: x.over10 }) : '',
+    ].filter(Boolean).join(' · ');
+    stat = `<div class="zahlen zahlen3">
+        <div class="zahl"><b>${hmL(T.work)}</b><span>${t('Team gesamt')}</span></div>
+        <div class="zahl"><b>${hmL(T.avgPerDay)}</b><span>${t('Ø pro Arbeitstag')}</span></div>
+        <div class="zahl"><b>${T.issues}</b><span>${t('Auffälligkeiten')}</span></div>
+        <div class="zahl"><b>${T.urlaub}</b><span>${t('Urlaubstage')}</span></div>
+        <div class="zahl"><b>${T.krank}</b><span>${t('Krankentage')}</span></div>
+        <div class="zahl"><b>${T.over10}</b><span>${t('Tage über 10 h')}</span></div>
+      </div>
+      <div class="list">${s.rows.slice().sort((a, b) => name(a.uid).localeCompare(name(b.uid))).map(x => `<button class="item" onclick="ueMember('${x.uid}')"><span class="dot lv-${x.level}"></span><span class="grow"><b>${esc(name(x.uid))}</b><span class="muted small">${zeile(x)}</span></span><b>${hmL(x.work)}</b></button>`).join('')}</div>
+      <p class="muted small legend">${t('Punkt = Zeitraum: grün alles normal, orange nachgetragen, geändert oder ohne Standort, rot gelöscht oder nicht gestempelt.')}</p>`;
+  }
+  return `<h1>${t('Übersicht')}</h1>
+    <h2>${t('Heute, {d}', { d: day(Date.now()) })}</h2>
+    <div class="zahlen">
+      <div class="zahl gruen"><b>${n('da') + n('feierabend')}</b><span>${t('Da')}</span></div>
+      <div class="zahl blau"><b>${n('urlaub')}</b><span>${t('Urlaub')}</span></div>
+      <div class="zahl rot"><b>${n('krank')}</b><span>${t('Krank')}</span></div>
+      <div class="zahl orange"><b>${n('fehlt')}</b><span>${t('Fehlt')}</span></div>
+    </div>
+    <div class="list">${heuteRows || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
+    <h2>${t('Statistik')}</h2>
+    <div class="seg seg2" role="tablist">${['woche', 'monat'].map(k => `<button role="tab" aria-selected="${ueView.kind === k}" class="${ueView.kind === k ? 'on' : ''}" onclick="ueKind('${k}')">${t(KIND[k])}</button>`).join('')}</div>
+    <div class="nav"><button onclick="ueMove(-1)" aria-label="${t('Voriger Zeitraum')}">‹</button><span>${rangeLabel(ueView.kind, r)}</span><button onclick="ueMove(1)" aria-label="${t('Nächster Zeitraum')}">›</button></div>
+    ${stat}`;
+}
+
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.

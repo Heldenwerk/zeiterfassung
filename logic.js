@@ -155,6 +155,48 @@ function review(stamps, abs, from, to, { now = Date.now(), joined = 0, anywhere 
   return { level: items.reduce((m, i) => LEVEL[i.level] > LEVEL[m] ? i.level : m, 'ok'), items };
 }
 
+// Übersicht für Chefs: Stand heute pro Mitarbeiter
+// 'da' (eingestempelt, since, pause), 'feierabend' (heute schon fertig, since/until), 'urlaub', 'krank', 'fehlt' (Werktag ohne alles), 'frei' (Wochenende oder noch nicht dabei)
+function todayStatus(members, stamps, abs, now = Date.now(), pauschal = 0) {
+  const t0 = dayStart(now), wd = new Date(now).getDay();
+  return members.map(m => {
+    const mine = stamps.filter(s => s.uid === m.uid);
+    const { state, shift } = current(mine, now, pauschal);
+    if (state !== 'aus') return { uid: m.uid, state: 'da', since: shift.start, pause: state === 'pause' };
+    const done = shifts(mine, now, pauschal).filter(s => s.start >= t0 && s.start < now);
+    if (done.length) return { uid: m.uid, state: 'feierabend', since: done[0].start, until: done[done.length - 1].end };
+    const ab = absenceDays(abs.filter(a => a.uid === m.uid), t0, range('tag', now).to)[0];
+    if (ab) return { uid: m.uid, state: ab.kind };
+    const frei = wd === 0 || wd === 6 || (m.joined && dayStart(m.joined) > t0);
+    return { uid: m.uid, state: frei ? 'frei' : 'fehlt' };
+  });
+}
+
+// Statistik eines Zeitraums pro Mitarbeiter und für das Team: Stunden, Arbeitstage, Ø Beginn (Minuten ab Mitternacht),
+// Urlaub/Krank (Werktage), Tage über 10 h (gesetzliche Grenze), Auffälligkeiten aus review()
+function teamStats(members, stamps, abs, from, to, { now = Date.now(), pauschal = 0 } = {}) {
+  const rows = members.map(m => {
+    const mine = stamps.filter(s => s.uid === m.uid), myAbs = abs.filter(a => a.uid === m.uid);
+    const perDay = new Map();
+    for (const s of shifts(mine, now, pauschal)) {
+      if (s.start < from || s.start >= to) continue;
+      const k = dayStart(s.start), d = perDay.get(k) || { work: 0, start: s.start };
+      d.work += s.work; d.start = Math.min(d.start, s.start); perDay.set(k, d);
+    }
+    const tage = [...perDay.values()], starts = tage.map(d => { const x = new Date(d.start); return x.getHours() * 60 + x.getMinutes(); });
+    const ad = absenceDays(myAbs, from, to);
+    const rv = review(mine, myAbs, from, to, { now, joined: m.joined || 0, anywhere: mayStampAnywhere(m) });
+    return {
+      uid: m.uid, work: tage.reduce((n, d) => n + d.work, 0), days: tage.length,
+      avgStart: starts.length ? Math.round(starts.reduce((a, b) => a + b, 0) / starts.length) : null,
+      urlaub: ad.filter(d => d.kind === 'urlaub').length, krank: ad.filter(d => d.kind === 'krank').length,
+      over10: tage.filter(d => d.work > 10 * 3600e3).length, issues: rv.items.length, level: rv.level,
+    };
+  });
+  const sum = k => rows.reduce((n, r) => n + r[k], 0), work = sum('work'), days = sum('days');
+  return { rows, total: { work, days, avgPerDay: days ? Math.round(work / days) : 0, urlaub: sum('urlaub'), krank: sum('krank'), over10: sum('over10'), issues: sum('issues') } };
+}
+
 // Lexware/Excel: Dezimalstunden mit Komma, Felder mit ; oder " in Anführungszeichen
 const hours = ms => (Math.round(ms / 36e3) / 100).toFixed(2).replace('.', ',');
 const csvCell = v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
@@ -166,4 +208,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
