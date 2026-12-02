@@ -32,7 +32,8 @@ function boot() {
   firebase.initializeApp(cfg);
   auth = firebase.auth(); db = firebase.firestore();
   auth.getRedirectResult().catch(authError);
-  auth.onAuthStateChanged(u => { me = u; stop(); firm = null; u ? loadFirms() : renderLogin(); });
+  auth.onAuthStateChanged(u => { me = u; stop(); firm = null; if (!u) hallenOff(); u ? loadFirms() : renderLogin(); });
+  hallenListen();
   setInterval(tick, 1000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
@@ -40,7 +41,7 @@ function boot() {
 function stop() {
   subs.forEach(f => f()); subs = [];
   if (other) { other.unsub(); other = null; }
-  stamps = []; team = []; teamStamps = []; absences = []; changes = [];
+  stamps = []; stampsReady = false; team = []; teamStamps = []; absences = []; changes = [];
   $('.tabs').hidden = true;
 }
 
@@ -52,7 +53,7 @@ function applyLang() {
   $('.tabs').setAttribute('aria-label', t('Hauptmenü'));
 }
 function setLang(l) {
-  LANG = l; ls('lang', l); applyLang();
+  LANG = l; ls('lang', l); applyLang(); syncHallen();
   firm ? render() : me ? loadFirms() : renderLogin(renderLogin.mode);
 }
 const langPicker = () => `<div class="seg langs" role="group" aria-label="${t('Sprache')}">${Object.keys(LANGS).map(k => `<button class="${LANG === k ? 'on' : ''}" aria-pressed="${LANG === k}" onclick="setLang('${k}')">${LANGS[k]}</button>`).join('')}</div>`;
@@ -92,7 +93,7 @@ function renderLogin(mode = 'login') {
     <button class="btn primary" onclick="${neu ? 'signup()' : 'login()'}">${neu ? t('Konto anlegen') : t('Anmelden')}</button>
     <button class="link" onclick="renderLogin('${neu ? 'login' : 'neu'}')">${neu ? t('Ich habe schon ein Konto') : t('Neu hier? Konto anlegen')}</button>
     ${neu ? '' : `<button class="link" onclick="resetPw()">${t('Passwort vergessen')}</button>`}
-    ${standalone ? '' : `<p class="hint">${t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.')}</p>`}
+    ${standalone || isNative() ? '' : `<p class="hint">${t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.')}</p>`}
   </div>`;
 }
 // Auge im Passwortfeld: Passwort sichtbar machen und wieder verbergen
@@ -161,8 +162,8 @@ function useFirm(id) {
   ls('firm', firm.id);
   const F = db.collection('firms').doc(firm.id);
   // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
-  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null }, s.data()); render(); } }, fail));
-  subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); render(); }, fail));
+  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null }, s.data()); render(); syncHallen(); } }, fail));
+  subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
   const A = F.collection('absences');
   subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
@@ -266,6 +267,7 @@ function render() {
 }
 
 const privacyText = () => `<p>${t('Wenn du stempelst, speichert die App <b>die Uhrzeit</b> und <b>deinen Standort</b>, nur in genau diesem Moment. Eine Ortung im Hintergrund gibt es nicht.')}</p>
+      ${isNative() ? `<p>${t('In der App kannst du eine Erinnerung an der Halle einschalten. Ob du an einem Stempelort ankommst oder wegfährst, erkennt dann dein Handy selbst. Gespeichert oder übertragen wird dabei nichts.')}</p>` : ''}
       <p>${t('Zweck: Nachweis deiner Arbeitszeit und des Arbeitsorts.')}</p>
       <p>${t('Sehen können das du und die Chefs von {f}. Gespeichert wird bei Google Firebase in Frankfurt.', { f: esc(firm.name) })}</p>
       <p class="muted small">${t('Urlaub und Krankheit, die du einträgst, sehen ebenfalls nur du und die Chefs.')}</p>`;
@@ -874,7 +876,73 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '20';
+const APP_VERSION = '21';
+// ---------- Hallenwecker (nur App) ----------
+// Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
+// die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
+let stampsReady = false, hallenPerm = null, hallenKey = '';
+const hallenOn = () => ls('hallen') === '1';
+async function syncHallen() {
+  if (!isNative() || !me || !firms.length) return;
+  const plugin = nativePlugin('Hallenwecker'), texts = { arrive: t('{p}: Einstempeln?'), leave: t('{p}: Feierabend stempeln?') };
+  let clockedIn = {};
+  try { clockedIn = JSON.parse(ls('hallenIn') || '{}'); } catch {}
+  if (firm && stampsReady) { clockedIn[firm.id] = current(stamps).state !== 'aus'; ls('hallenIn', JSON.stringify(clockedIn)); }
+  let changed = false;
+  if (hallenOn()) {
+    const p = (await plugin?.checkPermissions?.().catch(() => null))?.location || null;
+    if (p !== hallenPerm) { hallenPerm = p; changed = true; }
+  }
+  const key = JSON.stringify([hallenOn(), hallenPlaces(firms), clockedIn, texts]);
+  if (key !== hallenKey) {
+    hallenKey = key; changed = true;
+    try { await hallenSync({ enabled: hallenOn(), firms, clockedIn, texts }, plugin); } catch (e) { hallenKey = ''; console.error(e); }
+  }
+  if (changed && tab === 'konto') render();
+  // Erklärseite einmal, sobald der Datenschutz-Hinweis bestätigt ist und es Stempelorte gibt
+  if (firm?.me.privacyAt && !ls('hallenAsked') && hallenPlaces(firms).length && $('#sheet').hidden) hallenIntro();
+}
+function hallenIntro() {
+  ls('hallenAsked', '1');
+  openSheet(`<div class="hallen-intro"><h2>${t('Erinnerung an der Halle')}</h2>
+    <p>${t('Die App erinnert dich, wenn du an der Halle ankommst oder wegfährst. Dein Standort wird dafür nicht gespeichert und nicht übertragen.')}</p>
+    <p class="muted small">${t('Wähle beim Standort „Immer“, damit die Erinnerung auch bei geschlossener App kommt.')}</p>
+    <button class="btn primary" onclick="hallenAllow()">${t('Erlauben')}</button>
+    <button class="btn" onclick="closeSheet()">${t('Nicht jetzt')}</button></div>`);
+}
+async function hallenAllow() { closeSheet(); await hallenToggle(true); }
+// Die Berechtigung fragt nur ein Fingertipp ab, nie die Synchronisierung
+async function hallenToggle(on) {
+  ls('hallen', on ? '1' : '0'); ls('hallenAsked', '1');
+  if (on) try { hallenPerm = (await nativePlugin('Hallenwecker').requestPermissions()).location; } catch { hallenPerm = null; }
+  await syncHallen(); render();
+}
+function hallenOff() {
+  hallenKey = ''; ls('hallenIn', '');
+  hallenSync({ enabled: false, firms: [], clockedIn: {}, texts: {} }).catch(() => {});
+}
+function hallenListen() {
+  if (!isNative()) return;
+  nativePlugin('Hallenwecker')?.addListener?.('reminderTap', e => hallenTap(e.firmId));
+  // zurück in der App: Berechtigung kann sich in den Einstellungen geändert haben
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncHallen(); });
+}
+function hallenTap(id) {
+  if (!firms.length) return ls('firm', id);   // App startet noch: loadFirms nimmt dann diese Firma
+  if (!firms.some(f => f.id === id)) return;
+  if (firm?.id !== id) useFirm(id);
+  setTab('stempeln');
+}
+function hallenStatus() {
+  if (!hallenPlaces(firms).length) return t('Noch kein Stempelort eingetragen');
+  if (!hallenOn()) return t('Aus');
+  if (hallenPerm === 'denied') return t('Standort ist blockiert. Erlaube ihn in den Einstellungen deines Handys.');
+  if (hallenPerm === 'whenInUse') return t('Nur wenn die App offen ist (Standort ‚Immer‘ fehlt)');
+  return t('An');
+}
+const hallenHtml = () => `<p class="muted small">${t('Die App fragt deinen Standort ab, wenn du stempelst oder etwas nachträgst. Für die Erinnerung an der Halle erkennt dein Handy selbst, ob du an einem Stempelort bist. Gespeichert oder übertragen wird dabei nichts.')}</p>
+    <div class="list"><label class="item"><span class="grow"><b>${t('Erinnerung an der Halle')}</b><span class="muted small hallen-status">${hallenStatus()}</span></span><input type="checkbox" role="switch" class="switch" ${hallenOn() ? 'checked' : ''} ${hallenPlaces(firms).length ? '' : 'disabled'} onchange="hallenToggle(this.checked)"></label></div>`;
+
 function kontoHtml() {
   return `<h1>${t('Konto')}</h1>
     <h2>${t('Profil')}</h2>
@@ -885,7 +953,7 @@ function kontoHtml() {
     <div class="list">${firms.map(f => `<button class="item" onclick="useFirm('${f.id}')"><span class="grow"><b>${esc(f.name)}</b><span class="muted small">${t(f.me.role === 'chef' ? 'Chef' : 'Mitarbeiter')}</span></span>${f.id === firm.id ? `<span class="tag green">${t('aktiv')}</span>` : ''}</button>`).join('')}</div>
     <button class="btn" onclick="openSheet(joinForm())">${t('Weitere Firma beitreten oder anlegen')}</button>
     <h2>${t('Standort und Datenschutz')}</h2>
-    <p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>
+    ${isNative() ? hallenHtml() : `<p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>`}
     <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText())">${t('Datenschutz')}</button></div>
     <h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
