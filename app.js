@@ -108,12 +108,29 @@ function togglePw() {
   i.focus();
 }
 async function oauth(kind) {
+  if (isNative()) return oauthNative(kind);
   const p = kind === 'apple' ? new firebase.auth.OAuthProvider('apple.com') : new firebase.auth.GoogleAuthProvider();
   if (kind === 'apple') { p.addScope('email'); p.addScope('name'); } else p.setCustomParameters({ prompt: 'select_account' });
   try { await auth.signInWithPopup(p); }
   catch (e) {
     if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(e.code)) return auth.signInWithRedirect(p);
     authError(e);
+  }
+}
+// In der App: Google/Apple über den Dialog des Handys, danach mit dem Token bei Firebase im Web-Teil anmelden (skipNativeAuth)
+async function oauthNative(kind) {
+  const fa = nativePlugin('FirebaseAuthentication');
+  try {
+    if (kind === 'apple') {
+      const r = await fa.signInWithApple();
+      await auth.signInWithCredential(new firebase.auth.OAuthProvider('apple.com').credential({ idToken: r.credential.idToken, rawNonce: r.credential.nonce }));
+    } else {
+      const r = await fa.signInWithGoogle();
+      await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.credential.idToken));
+    }
+  } catch (e) {
+    // shortcut: Abbruch erkennt man nur am Text bzw. Code des Plugins, beim Gerätetest (Task 12) gegenprüfen
+    if (!/cancel/i.test(`${e.code || ''} ${e.message || ''}`)) authError(e);
   }
 }
 const loginVals = () => ({ mail: $('#lmail').value.trim(), pass: $('#lpass').value });
@@ -881,7 +898,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '23';
+const APP_VERSION = '24';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
