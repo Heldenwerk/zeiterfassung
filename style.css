@@ -181,3 +181,4 @@ a.btn { text-align: center; text-decoration: none; color: var(--text); }
 .switch:checked { background: var(--go); }
 .switch:checked::after { transform: translateX(20px); }
 .switch:disabled { opacity: .4; cursor: default; }
+.link.danger { color: var(--stop); }

@@ -876,7 +876,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
@@ -957,7 +957,30 @@ function kontoHtml() {
     <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText())">${t('Datenschutz')}</button></div>
     <h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
+    <button class="link danger" onclick="deleteAccount()">${t('Konto löschen')}</button>
     <p class="muted small center">${t('Zeiterfassung')} · ${t('Version {v}', { v: APP_VERSION })}</p>`;
+}
+// Anmeldung und Profil löschen, Stempel und Urlaub bleiben bei der Firma (Aufbewahrungspflicht)
+async function deleteAccount() {
+  if (!confirm(t('Konto löschen? Deine Anmeldung und dein Profil werden gelöscht. Deine Arbeitszeiten bewahrt die Firma nach den gesetzlichen Fristen auf.'))) return;
+  const again = () => { toast(t('Bitte melde dich kurz neu an und tippe dann nochmal auf Konto löschen.'), true); auth.signOut(); };
+  // Firebase löscht nur nach frischer Anmeldung; vorher prüfen, sonst wäre das Profil weg und die Anmeldung noch da
+  const last = Date.parse(me.metadata?.lastSignInTime);
+  if (Date.now() - last > 4 * 60e3) return again();
+  try {
+    // einziger Chef einer Firma mit Mitarbeitern: sonst könnte niemand mehr die Zeiten verwalten
+    for (const f of firms.filter(f => f.me.role === 'chef')) {
+      const others = (await db.collection(`firms/${f.id}/members`).get()).docs.filter(d => d.id !== me.uid);
+      if (others.length && !others.some(d => d.data().role === 'chef')) return toast(t('Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', { f: f.name }), true);
+    }
+    hallenOff(); ls('hallen', ''); ls('hallenAsked', ''); ls('firm', '');
+    const b = db.batch();
+    firms.forEach(f => b.delete(db.doc(`firms/${f.id}/members/${me.uid}`)));
+    b.delete(db.doc('users/' + me.uid));
+    await b.commit();
+    await me.delete();
+    toast(t('Konto gelöscht'));
+  } catch (e) { e.code === 'auth/requires-recent-login' ? again() : fail(e); }
 }
 function nameSheet() {
   openSheet(`<h2>${t('Name ändern')}</h2><label>${t('Vor- und Nachname')}<input id="nname" value="${esc(myName())}" autocomplete="name"></label><button class="btn primary" onclick="saveName()">${t('Speichern')}</button>`);
