@@ -298,7 +298,8 @@ function render() {
   tabs.querySelector('[data-tab=team]').hidden = !chef();
   tabs.querySelector('[data-tab=uebersicht]').hidden = !chef();
   $('#app').innerHTML = tab === 'stempeln' ? stempelnHtml() : tab === 'zeiten' ? zeitenHtml(stamps) : tab === 'team' ? teamHtml() : tab === 'uebersicht' ? uebersichtHtml() : kontoHtml();
-  if (kontoTeil && !$('#sheet').hidden) kontoOpen(kontoTeil);   // offenes Konto-Fenster aktuell halten
+  if (kontoTeil && !$('#sheet').hidden) kontoOpen(kontoTeil);
+  if (teamOffen && !$('#sheet').hidden) teamListe();   // offenes Konto-Fenster aktuell halten
   if ($('#daymap')) drawDayMap(dayMap);
 }
 
@@ -355,8 +356,8 @@ function tick() {
   const { shift } = current(stamps, Date.now(), pauschal());
   el.textContent = timer(shift ? shift.work : 0);
 }
-function openSheet(html, close = 'Abbrechen') { kontoTeil = null; $('#sheet .card').innerHTML = html + `<button class="link" onclick="closeSheet()">${t(close)}</button>`; $('#sheet').hidden = false; }
-function closeSheet() { kontoTeil = null; $('#sheet').hidden = true; }
+function openSheet(html, close = 'Abbrechen') { kontoTeil = null; teamOffen = false; $('#sheet .card').innerHTML = html + `<button class="link" onclick="closeSheet()">${t(close)}</button>`; $('#sheet').hidden = false; }
+function closeSheet() { kontoTeil = null; teamOffen = false; $('#sheet').hidden = true; }
 // action = { label, fn }: Knopf im Hinweis, der Hinweis bleibt dann 10 s stehen
 function toast(msg, bad, action) {
   const el = $('#toast');
@@ -812,11 +813,12 @@ function reviewLine(i) {
 }
 
 // ---------- Team (nur Chef) ----------
-function teamHtml() {
-  if (other) return zeitenHtml(other.stamps, other);
+// Mitarbeiterliste (Punkt = letzte 7 Tage); Zähler für die Kachel
+function teamRows() {
   const t0 = range('tag', Date.now()).from;
   const w7 = week7();
-  const rows = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => {
+  let drin = 0, rot = 0, orange = 0;
+  const html = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => {
     const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine, Date.now(), pauschal());
     const rv = review(memberStamps(m.uid), absences.filter(a => a.uid === m.uid), w7.from, w7.to, { joined: joinedMs(m), anywhere: mayStampAnywhere(m) });
     const sum = rv.items.length ? reviewSummary(rv.items) : t('alles in Ordnung');
@@ -824,8 +826,26 @@ function teamHtml() {
     const last = mine.filter(s => !s.deleted).sort((a, b) => b.at - a.at)[0];
     const txt = state === 'arbeit' ? t('arbeitet seit {c}', { c: clock(shift.start) }) : state === 'pause' ? t('in Pause') : last?.type === 'ende' && last.at >= t0 ? t('Feierabend {c}', { c: clock(last.at) }) : t('nicht eingestempelt');
     const where = shift ? placeText(shift.stamps[0]) : '';
+    if (state !== 'aus') drin++;
+    if (rv.level === 'bad') rot++; else if (rv.level === 'warn') orange++;
     return `<button class="item" onclick="openMember('${m.uid}')"><span class="dot lv-${rv.level}" aria-label="${t({ ok: 'grün', warn: 'orange', bad: 'rot' }[rv.level])}"></span><span class="grow"><b>${esc(m.name)}${m.role === 'chef' ? ` <span class="tag">${t('Chef')}</span>` : ''}</b><span class="muted small">${txt}${where ? ' · 📍 ' + esc(where) : ''}</span><span class="small rv lv-${rv.level}">${sum}</span></span><b>${hmL(today)}</b></button>`;
   }).join('');
+  return { html, drin, rot, orange };
+}
+// Fenster mit allen Mitarbeitern; bleibt beim Neuzeichnen aktuell
+let teamOffen = false;
+function teamListe() {
+  const tr = teamRows();
+  openSheet(`<h2>${t('Mitarbeiter')}</h2>
+    <div class="list">${tr.html || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
+    <p class="muted small legend">${t('Punkt = letzte 7 Tage: grün alles normal, orange nachgetragen, geändert oder ohne Standort, rot gelöscht oder nicht gestempelt.')}</p>`, 'Schließen');
+  teamOffen = true;
+}
+function teamHtml() {
+  if (other) return zeitenHtml(other.stamps, other);
+  const t0 = range('tag', Date.now()).from;
+  const w7 = week7();
+  const tr = teamRows();
   const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">${t('Radius {r} m', { r: p.r })} · <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('Karte')}</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${t('{p} entfernen', { p: esc(p.name) })}">✕</button></div>`).join('');
   // Teamkarte: alle Stempel von heute, Etikett mit Vorname
   const first = uid => (team.find(x => x.uid === uid)?.name || '?').split(' ')[0];
@@ -834,8 +854,7 @@ function teamHtml() {
   // Monatsabschluss: als Nächstes der Monat nach dem letzten Abschluss (anfangs der Vormonat), nie der laufende
   const lk = lockMs(), cur = range('monat', Date.now()).from, next = range('monat', lk || cur - 1);
   return `<h1>${t('Team')}</h1>
-    <div class="list">${rows || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
-    <p class="muted small legend">${t('Punkt = letzte 7 Tage: grün alles normal, orange nachgetragen, geändert oder ohne Standort, rot gelöscht oder nicht gestempelt.')}</p>
+    <div class="kacheln"><button class="kachel" onclick="teamListe()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg><span class="grow"><b>${t('Mitarbeiter')} (${team.length})</b><span class="muted small">${[t('{n} eingestempelt', { n: tr.drin }), tr.rot ? t('{n}× rot', { n: tr.rot }) : '', tr.orange ? t('{n}× orange', { n: tr.orange }) : ''].filter(Boolean).join(' · ')}</span></span><span class="chev" aria-hidden="true">›</span></button></div>
     <button class="btn primary" onclick="inviteSheet()">＋ ${t('Mitarbeiter einladen')}</button>
     ${todayLoc.length ? `<h2>${t('Heute auf der Karte')}</h2><div id="daymap" class="daymap" aria-label="${t('Karte mit allen Stempeln des Teams von heute')}"></div>` : ''}
     <h2>${t('Abrechnung')}</h2>
@@ -868,6 +887,7 @@ async function unlockMonth() {
   try { await db.doc('firms/' + firm.id).update(all ? { lockedUntil: del(), lockStart: del() } : { lockedUntil: fromMs(back.from) }); toast(t('{m} ist wieder offen', { m: monthName(back.from) })); } catch (e) { fail(e); }
 }
 function openMember(uid) {
+  closeSheet();
   const m = team.find(x => x.uid === uid);
   other = { uid, name: m.name, role: m.role, anywhere: m.anywhere === true, privacyAt: m.privacyAt?.toMillis?.() || null, joined: joinedMs(m), stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
@@ -947,7 +967,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '33';
+const APP_VERSION = '34';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
