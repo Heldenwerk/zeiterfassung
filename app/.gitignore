@@ -15,3 +15,10 @@ ios/DerivedData/
 *.mobileprovision
 play-upload*.json
 *service-account*.json
+
+# Icon-Entwürfe: nur das Skript und die finalen Glas-PNGs im Repo
+assets/entwuerfe/*
+!assets/entwuerfe/render4.cjs
+!assets/entwuerfe/N-glas-hell.png
+!assets/entwuerfe/N-glas-dunkel.png
+!assets/entwuerfe/Vorschau-Handy.png
