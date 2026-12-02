@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Datenschutz · Zeiterfassung</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { color-scheme: dark light; --bg: #0b0b0c; --card: #1c1c1e; --text: #f2f2f7; --muted: #a1a1aa; --line: #2c2c2e; --accent: #0a84ff; --mark: #ff9f0a; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f2f2f7; --card: #fff; --text: #111; --muted: #5f5f66; --line: #e3e3e8; --accent: #0a6cff; --mark: #b45f00; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 680px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 28px; line-height: 1.2; margin: 18px 0 4px; }
+  h2 { font-size: 18px; margin: 28px 0 6px; }
+  p, li { color: var(--text); }
+  ul { padding-left: 20px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .box { background: var(--card); border-radius: 14px; padding: 4px 16px; margin: 10px 0; }
+  .todo { color: var(--mark); font-weight: 600; }
+  a { color: var(--accent); }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .langs { display: flex; gap: 4px; background: var(--card); border-radius: 12px; padding: 3px; }
+  .langs a { text-decoration: none; color: var(--muted); padding: 6px 10px; border-radius: 9px; font-weight: 600; font-size: 14px; }
+  .langs a[aria-current="true"] { background: var(--line); color: var(--text); }
+  section[lang] { display: none; }
+  section.on { display: block; }
+</style>
+</head>
+<body>
+<main>
+<nav>
+  <a href="./" id="back">← Zeiterfassung</a>
+  <div class="langs" role="group" aria-label="Sprache">
+    <a href="?lang=de" data-l="de">Deutsch</a><a href="?lang=ru" data-l="ru">Русский</a><a href="?lang=uk" data-l="uk">Українська</a>
+  </div>
+</nav>
+
+<section lang="de">
+<h1>Datenschutzerklärung</h1>
+<p class="muted">App „Zeiterfassung“ für Mitarbeiter der Heldenwerker GmbH und der GYMSTAR GmbH. Stand: Dezember 2026. <span class="todo">Entwurf, Freigabe durch die Geschäftsführung bzw. einen Datenschutzberater steht aus.</span></p>
+
+<h2>1. Wer verantwortlich ist</h2>
+<p>Verantwortlich ist die Firma, für die du arbeitest und der du in der App beigetreten bist:</p>
+<div class="box">
+<p><b>Heldenwerker GmbH</b><br>Kölner Str. 96, 57610 Altenkirchen<br>Vertreten durch Lukas Held, Julian Berglesow, Sebastian Held<br>E-Mail: <span class="todo">[bitte ergänzen: Kontakt für Datenschutz, z. B. service@heldenwerker.de]</span></p>
+<p><b>GYMSTAR GmbH</b><br><span class="todo">[bitte ergänzen: Anschrift, Vertretung, E-Mail]</span></p>
+<p>Datenschutzbeauftragter: <span class="todo">[bitte ergänzen, falls vorhanden]</span></p>
+</div>
+
+<h2>2. Welche Daten gespeichert werden</h2>
+<ul>
+<li><b>Konto:</b> Name, E-Mail-Adresse und der Anmeldeweg (E-Mail und Passwort, Google oder Apple). Das Passwort sehen wir nicht.</li>
+<li><b>Stempel:</b> Art (Start, Pause, Weiter, Feierabend), Uhrzeit vom Server und dein Standort <b>nur im Moment des Stempelns</b>, mit Genauigkeit, dem nächsten Stempelort und der Entfernung dazu.</li>
+<li><b>Nachtragen und Ändern:</b> neue und alte Uhrzeit, wer es wann geändert hat, der Grund und der Standort im Moment des Eintragens.</li>
+<li><b>Urlaub und Krank:</b> Zeitraum und deine Notiz.</li>
+<li><b>Datenschutz-Hinweis:</b> wann du ihn bestätigt hast.</li>
+<li><b>Nur auf deinem Handy:</b> Sprache, zuletzt gewählte Firma und ob die Erinnerung an der Halle an ist.</li>
+</ul>
+
+<h2>3. Wofür und auf welcher Grundlage</h2>
+<p>Zur Erfassung deiner Arbeitszeit, als Nachweis des Arbeitsorts und für die Lohnabrechnung. Grundlage ist dein Arbeitsverhältnis (Art. 6 Abs. 1 lit. b DSGVO) und die gesetzliche Pflicht zur Arbeitszeiterfassung (Art. 6 Abs. 1 lit. c DSGVO in Verbindung mit § 16 Abs. 2 ArbZG). <span class="todo">[Rechtsgrundlagen bitte prüfen lassen]</span></p>
+
+<h2>4. Standort</h2>
+<p>Die App fragt deinen Standort nur ab, wenn du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht. Auf der Tageskarte sehen du und die Chefs nur diese Stempelpunkte, keinen Weg dazwischen.</p>
+<p><b>Erinnerung an der Halle (nur in der App, freiwillig):</b> Wenn du sie einschaltest, merkt sich dein Handy die Stempelorte deiner Firma und erkennt selbst, ob du dort ankommst oder wegfährst. Dann zeigt es dir eine Erinnerung zum Stempeln. Dein Standort wird dabei <b>nicht gespeichert und nicht übertragen</b>, weder an die Firma noch an uns oder Google. Ausschalten kannst du sie jederzeit im Konto oder in den Einstellungen deines Handys. Grundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO).</p>
+
+<h2>5. Wo die Daten liegen</h2>
+<ul>
+<li><b>Datenbank und Anmeldung:</b> Google Firebase (Google Ireland Ltd.), Datenbank in Frankfurt am Main. Für die Anmeldung kann Google Daten auch in den USA verarbeiten. Google ist nach dem EU-US Data Privacy Framework zertifiziert. Mit Google besteht ein Vertrag zur Auftragsverarbeitung. <span class="todo">[bitte bestätigen]</span></li>
+<li><b>Anmeldung mit Google oder Apple:</b> Dann gelten zusätzlich die Datenschutzbestimmungen von Google bzw. Apple.</li>
+<li><b>App-Dateien:</b> Die Seite selbst kommt von GitHub Pages (GitHub Inc.). Programmteile laden von cdnjs (Cloudflare) und Google, die Kartenbilder der Tageskarte von OpenStreetMap. Dabei wird technisch deine IP-Adresse übertragen.</li>
+</ul>
+
+<h2>6. Wer die Daten sieht</h2>
+<p>Du selbst und die Chefs der Firma, in der du gestempelt hast. Mitarbeiter sehen nur ihre eigenen Zeiten. Für die Lohnabrechnung gibt die Firma Monatsübersichten an ihre Lohnbuchhaltung bzw. ihren Steuerberater weiter. Sonst geben wir nichts weiter und nutzen nichts für Werbung.</p>
+
+<h2>7. Wie lange und Konto löschen</h2>
+<p>Unter <b>Konto → Konto löschen</b> kannst du dein Konto selbst löschen. Dann werden deine Anmeldung, dein Profil und deine E-Mail-Adresse gelöscht. Deine Arbeitszeiten, Urlaubs- und Krankeinträge und dein Name dazu bewahrt die Firma nach den gesetzlichen Fristen auf (Arbeitszeitnachweise mindestens 2 Jahre, Unterlagen zur Lohnabrechnung bis zu 10 Jahre) und löscht sie danach. <span class="todo">[Löschfrist bitte festlegen]</span></p>
+
+<h2>8. Deine Rechte</h2>
+<p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Eine Einwilligung kannst du jederzeit widerrufen. Melde dich dafür bei der verantwortlichen Firma (Abschnitt 1). Du kannst dich auch bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel beim Landesbeauftragten für den Datenschutz Rheinland-Pfalz (Heldenwerker) bzw. der Landesbeauftragten für Datenschutz Nordrhein-Westfalen (GYMSTAR). <span class="todo">[Behörden bitte prüfen]</span></p>
+</section>
+
+<section lang="ru">
+<h1>Политика конфиденциальности</h1>
+<p class="muted">Приложение «Zeiterfassung» для сотрудников Heldenwerker GmbH и GYMSTAR GmbH. Декабрь 2026. Юридически действует немецкая версия, это краткий перевод.</p>
+<h2>1. Кто отвечает</h2>
+<p>Фирма, в которой ты работаешь и к которой присоединился в приложении: Heldenwerker GmbH, Kölner Str. 96, 57610 Altenkirchen, или GYMSTAR GmbH. Контакты смотри в немецкой версии.</p>
+<h2>2. Какие данные сохраняются</h2>
+<ul>
+<li>Аккаунт: имя, e-mail, способ входа (e-mail, Google или Apple).</li>
+<li>Отметки: тип, время сервера и твоё местоположение <b>только в момент отметки</b>.</li>
+<li>Добавление и изменение: время, кто и когда изменил, причина и место ввода.</li>
+<li>Отпуск и больничный: период и заметка.</li>
+</ul>
+<h2>3. Зачем</h2>
+<p>Учёт рабочего времени, подтверждение места работы и расчёт зарплаты, на основании трудового договора и закона об учёте рабочего времени.</p>
+<h2>4. Геолокация</h2>
+<p>Местоположение запрашивается только при отметке или добавлении времени. Фонового отслеживания нет. <b>Напоминание на месте работы</b> (только в приложении, добровольно): телефон сам определяет, приезжаешь ли ты на место отметки или уезжаешь. Местоположение при этом <b>не сохраняется и не передаётся</b>. Выключить можно в любой момент в разделе «Аккаунт».</p>
+<h2>5. Где хранятся данные</h2>
+<p>Google Firebase, база данных во Франкфурте. Вход через Google или Apple по их правилам. Файлы приложения: GitHub Pages, cdnjs, OpenStreetMap.</p>
+<h2>6. Кто видит данные</h2>
+<p>Ты и начальники твоей фирмы. Для расчёта зарплаты фирма передаёт месячные отчёты бухгалтерии.</p>
+<h2>7. Сроки и удаление аккаунта</h2>
+<p>«Аккаунт → Удалить аккаунт» удаляет вход, профиль и e-mail. Рабочее время и имя фирма хранит в течение установленных законом сроков (не менее 2 лет) и затем удаляет.</p>
+<h2>8. Твои права</h2>
+<p>Доступ, исправление, удаление, ограничение, перенос данных, возражение, отзыв согласия и жалоба в надзорный орган. Обращайся в свою фирму.</p>
+</section>
+
+<section lang="uk">
+<h1>Політика конфіденційності</h1>
+<p class="muted">Застосунок «Zeiterfassung» для працівників Heldenwerker GmbH і GYMSTAR GmbH. Грудень 2026. Юридично діє німецька версія, це короткий переклад.</p>
+<h2>1. Хто відповідає</h2>
+<p>Фірма, у якій ти працюєш і до якої приєднався в застосунку: Heldenwerker GmbH, Kölner Str. 96, 57610 Altenkirchen, або GYMSTAR GmbH. Контакти дивись у німецькій версії.</p>
+<h2>2. Які дані зберігаються</h2>
+<ul>
+<li>Акаунт: ім’я, e-mail, спосіб входу (e-mail, Google або Apple).</li>
+<li>Відмітки: тип, час сервера і твоє місцезнаходження <b>лише в момент відмітки</b>.</li>
+<li>Додавання і зміни: час, хто і коли змінив, причина і місце введення.</li>
+<li>Відпустка і лікарняний: період і нотатка.</li>
+</ul>
+<h2>3. Навіщо</h2>
+<p>Облік робочого часу, підтвердження місця роботи і розрахунок зарплати, на підставі трудового договору і закону про облік робочого часу.</p>
+<h2>4. Геолокація</h2>
+<p>Місцезнаходження запитується лише при відмітці або додаванні часу. Фонового відстеження немає. <b>Нагадування на місці роботи</b> (лише в застосунку, добровільно): телефон сам визначає, чи ти приїжджаєш на місце відмітки або їдеш. Місцезнаходження при цьому <b>не зберігається і не передається</b>. Вимкнути можна будь-коли в розділі «Акаунт».</p>
+<h2>5. Де зберігаються дані</h2>
+<p>Google Firebase, база даних у Франкфурті. Вхід через Google або Apple за їхніми правилами. Файли застосунку: GitHub Pages, cdnjs, OpenStreetMap.</p>
+<h2>6. Хто бачить дані</h2>
+<p>Ти і керівники твоєї фірми. Для розрахунку зарплати фірма передає місячні звіти бухгалтерії.</p>
+<h2>7. Строки і видалення акаунта</h2>
+<p>«Акаунт → Видалити акаунт» видаляє вхід, профіль і e-mail. Робочий час та ім’я фірма зберігає протягом встановлених законом строків (щонайменше 2 роки) і потім видаляє.</p>
+<h2>8. Твої права</h2>
+<p>Доступ, виправлення, видалення, обмеження, перенесення даних, заперечення, відкликання згоди і скарга до наглядового органу. Звертайся до своєї фірми.</p>
+</section>
+</main>
+<script>
+  // Sprache: ?lang=, sonst die der App (localStorage), sonst die des Handys
+  const langs = ['de', 'ru', 'uk'];
+  let l = new URLSearchParams(location.search).get('lang');
+  if (!langs.includes(l)) { try { l = localStorage.getItem('zeit-lang'); } catch {} }
+  if (!langs.includes(l)) l = (navigator.languages || [navigator.language]).map(x => (x || '').slice(0, 2)).find(x => langs.includes(x)) || 'de';
+  document.documentElement.lang = l;
+  document.querySelector(`section[lang="${l}"]`).classList.add('on');
+  document.querySelectorAll('.langs a').forEach(a => a.setAttribute('aria-current', a.dataset.l === l));
+  document.title = { de: 'Datenschutz', ru: 'Конфиденциальность', uk: 'Конфіденційність' }[l] + ' · Zeiterfassung';
+  // aus der App in neuem Fenster geöffnet: Zurück schließt es
+  if (window.opener) document.getElementById('back').onclick = e => { e.preventDefault(); window.close(); };
+</script>
+</body>
+</html>

@@ -881,7 +881,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '22';
+const APP_VERSION = '23';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
@@ -960,6 +960,7 @@ function kontoHtml() {
     <h2>${t('Standort und Datenschutz')}</h2>
     ${isNative() ? hallenHtml() : `<p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>`}
     <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText())">${t('Datenschutz')}</button></div>
+    <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>
     <h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
     <button class="link danger" onclick="deleteAccount()">${t('Konto löschen')}</button>
