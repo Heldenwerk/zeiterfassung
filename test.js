@@ -88,4 +88,16 @@ assert.deepStrictEqual(q([...ok(1), ...ok(2), st('start', 7, 0, 3, { loc: hl2, p
 // gelöscht → rot, auch wenn sonst alles stimmt
 assert.strictEqual(q([...base, st('pause', 9, 0, 2, { loc: hl2, place: 'Halle', dist: 5, deleted: true, edited: true })], [], { joined: D(1) }).level, 'bad');
 
+// Hallenwecker: Orte aller Firmen, Mindestradius 100 m, Firmen ohne Orte fallen weg
+const hp = L.hallenPlaces([
+  { id: 'f1', name: 'Heldenwerker GmbH', places: [{ name: 'Halle', lat: 50.1, lng: 6.1, r: 50 }, { name: 'Lager', lat: 50.2, lng: 6.2, r: 150 }] },
+  { id: 'f2', name: 'Gymstar' },
+]);
+assert.strictEqual(hp.length, 2);
+assert.strictEqual(hp[0].id, 'f1:0');
+assert.strictEqual(hp[0].r, 100);
+assert.strictEqual(hp[1].r, 150);
+assert.strictEqual(hp[0].firmName, 'Heldenwerker GmbH');
+assert.deepStrictEqual(L.hallenPlaces([]), []);
+
 console.log('Alle Tests grün');

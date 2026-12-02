@@ -97,6 +97,11 @@ function placeCheck(loc, places) {
   return best;
 }
 
+// Hallenwecker: alle Stempelorte aller Firmen als Geofences, Radius mindestens 100 m (Systemgrenze für verlässliche Meldungen)
+function hallenPlaces(firms) {
+  return firms.flatMap(f => (f.places || []).map((p, i) => ({ id: f.id + ':' + i, firmId: f.id, firmName: f.name, name: p.name, lat: p.lat, lng: p.lng, r: Math.max(p.r || 0, 100) })));
+}
+
 // Urlaub/Krank { kind, from, to (ms, jeweils Tagesanfang), deleted? } → einzelne Arbeitstage Mo–Fr im Bereich [from, to)
 const ABS = { urlaub: 'Urlaub', krank: 'Krank' };
 function absenceDays(abs, from, to) {
@@ -154,4 +159,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
