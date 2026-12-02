@@ -889,7 +889,7 @@ let stampsReady = false, hallenPerm = null, hallenKey = '';
 const hallenOn = () => ls('hallen') === '1';
 async function syncHallen() {
   if (!isNative() || !me || !firms.length) return;
-  const plugin = nativePlugin('Hallenwecker'), texts = { arrive: t('{p}: Einstempeln?'), leave: t('{p}: Feierabend stempeln?') };
+  const plugin = nativePlugin('Hallenwecker'), texts = { arrive: t('{p}: Einstempeln?'), leave: t('{p}: Feierabend stempeln?'), channel: t('Erinnerungen') };
   let clockedIn = {};
   try { clockedIn = JSON.parse(ls('hallenIn') || '{}'); } catch {}
   if (firm && stampsReady) { clockedIn[firm.id] = current(stamps).state !== 'aus'; ls('hallenIn', JSON.stringify(clockedIn)); }

@@ -18,5 +18,5 @@ jobs:
       - run: npm ci && npx cap sync android
         working-directory: app
       - name: Tests Hallenwecker
-        run: chmod +x gradlew && ./gradlew --no-daemon :hallenwecker:testDebugUnitTest
+        run: chmod +x gradlew && ./gradlew --no-daemon :hallenwecker:testDebugUnitTest assembleDebug
         working-directory: app/android
