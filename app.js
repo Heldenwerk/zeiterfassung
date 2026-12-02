@@ -387,7 +387,7 @@ const locate = () => new Promise((ok, no) => {
   if (!G && !navigator.geolocation) return no({ code: 2 });
   let best = null, late = false, told = false, done = false, id = null, t1 = null, t2 = null;
   const clear = () => { if (id == null) return; if (G) G.clearWatch({ id }).catch(() => {}); else navigator.geolocation.clearWatch(id); };
-  const fin = (fn, v) => { if (done) return; done = true; clear(); clearTimeout(t1); clearTimeout(t2); fn(v); };
+  const fin = (fn, v) => { if (done) return; done = true; clear(); clearTimeout(t1); clearTimeout(t2); if (fn === ok) ls('locok', '1'); fn(v); };
   const got = p => {
     const l = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
     if (!best || l.acc < best.acc) best = l;
@@ -406,10 +406,13 @@ const locErr = e => e.code === 1 && isNative()
   : e.code === 1
   ? t('Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.')
   : t('Standort nicht gefunden. Geh kurz ins Freie oder versuch es gleich nochmal.');
+// iPhone-Apps (Browser-Teil) melden nach jedem Start „noch nicht gefragt“, obwohl längst erlaubt:
+// wer schon einmal erfolgreich geortet wurde (locok), bekommt die Box nur noch, wenn es wirklich gesperrt ist
+const locMap = st => st === 'prompt' && ls('locok') ? 'granted' : st;
 async function checkLocPermission() {
   const G = geo();
-  if (G) { const p = await G.checkPermissions().catch(() => ({})); locState = p.location === 'granted' ? 'granted' : p.location === 'denied' ? 'denied' : 'prompt'; return render(); }
-  try { const p = await navigator.permissions.query({ name: 'geolocation' }); locState = p.state; p.onchange = () => { locState = p.state; render(); }; }
+  if (G) { const p = await G.checkPermissions().catch(() => ({})); locState = locMap(p.location === 'granted' ? 'granted' : p.location === 'denied' ? 'denied' : 'prompt'); return render(); }
+  try { const p = await navigator.permissions.query({ name: 'geolocation' }); locState = locMap(p.state); p.onchange = () => { locState = locMap(p.state); render(); }; }
   catch { locState = ls('locok') ? 'granted' : 'prompt'; }
   render();
 }
@@ -944,7 +947,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '32';
+const APP_VERSION = '33';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
