@@ -1,0 +1,8 @@
+{
+  "name": "hallenwecker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt (Geofences, nur lokal).",
+  "files": ["android/src/main/", "android/build.gradle", "ios/Sources/", "Package.swift"],
+  "capacitor": { "android": { "src": "android" }, "ios": { "src": "ios" } }
+}

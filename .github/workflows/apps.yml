@@ -1,0 +1,22 @@
+# Baut die Store-Apps. Die Web-App selbst braucht das nicht, sie geht über GitHub Pages live.
+name: Apps
+on:
+  push:
+    branches: [store-apps]
+    paths: ['app/**', '.github/workflows/apps.yml']
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci && npx cap sync android
+        working-directory: app
+      - name: Tests Hallenwecker
+        run: chmod +x gradlew && ./gradlew --no-daemon :hallenwecker:testDebugUnitTest
+        working-directory: app/android
