@@ -50,7 +50,9 @@ service cloud.firestore {
             || (d().role == 'team' && d().code == get(firmPath(f)).data.code)
           );
         allow update: if isChef(f) || (uid() == m && changed().hasOnly(['name', 'privacyAt'])
-          && (!('privacyAt' in changed()) || d().privacyAt == request.time));
+          && (!('privacyAt' in changed()) || d().privacyAt == request.time))
+          // Konto löschen: nur als ehemalig markieren und die E-Mail entfernen, der Name bleibt für die Abrechnung
+          || (uid() == m && changed().hasOnly(['left', 'email']) && d().left == request.time && !('email' in d()));
         allow delete: if isChef(f) || uid() == m;
       }
 

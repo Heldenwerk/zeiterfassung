@@ -16,7 +16,7 @@ const ab = k => t(ABS[k]);
 const hmL = ms => hm(ms).replace(/ h$/, ' ' + t('h'));
 const absSummaryL = ad => Object.keys(ABS).map(k => [k, ad.filter(d => d.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${ab(k)} ${daysL(n)}`).join(' · ');
 
-let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], teamStamps = [], other = null, absences = [], changes = [];
+let auth, db, me = null, firms = [], firm = null, stamps = [], team = [], former = [], teamStamps = [], other = null, absences = [], changes = [];
 let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs = [], locState = 'granted';
 
 // ---------- Start ----------
@@ -41,7 +41,7 @@ function boot() {
 function stop() {
   subs.forEach(f => f()); subs = [];
   if (other) { other.unsub(); other = null; }
-  stamps = []; stampsReady = false; team = []; teamStamps = []; absences = []; changes = [];
+  stamps = []; stampsReady = false; team = []; former = []; teamStamps = []; absences = []; changes = [];
   $('.tabs').hidden = true;
 }
 
@@ -167,7 +167,11 @@ function useFirm(id) {
   const A = F.collection('absences');
   subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
-    subs.push(F.collection('members').onSnapshot(s => { team = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); }, fail));
+    subs.push(F.collection('members').onSnapshot(s => {
+      // left = Konto gelöscht: nicht mehr im Team, Zeiten aber weiter in der Abrechnung
+      const all = s.docs.map(d => ({ uid: d.id, ...d.data() }));
+      team = all.filter(m => !m.left); former = all.filter(m => m.left); render();
+    }, fail));
     subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 8 * 864e5)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
     subs.push(F.collection('stamps').where('editedAt', '>=', fromMs(Date.now() - 7 * 864e5)).onSnapshot(s => { changes = s.docs.map(toStamp); render(); }, fail));
   }
@@ -717,7 +721,8 @@ async function exportAllLoad() {
   try {
     const s = await db.collection(`firms/${firm.id}/stamps`).where('at', '>=', fromMs(r.from)).where('at', '<', fromMs(r.to)).get();
     const all = s.docs.map(toStamp), label = inGerman(() => rangeLabel('monat', r));
-    const people = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => ({ name: x.name, list: all.filter(st => st.uid === x.uid), abs: absences.filter(a => a.uid === x.uid) }));
+    const gone = former.filter(x => all.some(st => st.uid === x.uid)).map(x => ({ ...x, name: x.name + ' (ehemalig)' }));
+    const people = [...team, ...gone].sort((a, b) => a.name.localeCompare(b.name)).map(x => ({ name: x.name, list: all.filter(st => st.uid === x.uid), abs: absences.filter(a => a.uid === x.uid) }));
     exportData = [people, r, label, `Arbeitszeiten-${safe(firm.name)}-${safe(label)}.${exportKind}`];
     // Teilen braucht einen frischen Tipp (Safari), darum zweiter Knopf statt direkt teilen
     $('#xout').innerHTML = `<button class="btn primary" onclick="${exportKind === 'csv' ? 'makeCsv' : 'makePdf'}(...exportData)">${t(exportKind === 'csv' ? 'CSV teilen ({n} Personen)' : 'PDF teilen ({n} Personen)', { n: people.length })}</button>`;
@@ -971,11 +976,12 @@ async function deleteAccount() {
     // einziger Chef einer Firma mit Mitarbeitern: sonst könnte niemand mehr die Zeiten verwalten
     for (const f of firms.filter(f => f.me.role === 'chef')) {
       const others = (await db.collection(`firms/${f.id}/members`).get()).docs.filter(d => d.id !== me.uid);
-      if (others.length && !others.some(d => d.data().role === 'chef')) return toast(t('Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', { f: f.name }), true);
+      if (others.some(d => !d.data().left) && !others.some(d => d.data().role === 'chef' && !d.data().left)) return toast(t('Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', { f: f.name }), true);
     }
     hallenOff(); ls('hallen', ''); ls('hallenAsked', ''); ls('firm', '');
     const b = db.batch();
-    firms.forEach(f => b.delete(db.doc(`firms/${f.id}/members/${me.uid}`)));
+    // Mitglied nur als ehemalig markieren: Name bleibt für die Abrechnung, E-Mail fliegt raus (firestore.rules erlaubt genau das)
+    firms.forEach(f => b.update(db.doc(`firms/${f.id}/members/${me.uid}`), { left: TS(), email: firebase.firestore.FieldValue.delete() }));
     b.delete(db.doc('users/' + me.uid));
     await b.commit();
     await me.delete();
