@@ -172,19 +172,25 @@ async function loadFirms(pick) {
   if (inv) ls('invite', '');
   if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; syncHallen(); return; }
   if (!loadFirms.done) await new Promise(r => setTimeout(r, Math.max(0, 1900 - performance.now())));
-  useFirm(pick || ls('firm') || firms[0].id);
-  if (!loadFirms.done) { loadFirms.done = true; if (chef()) setTab('uebersicht'); }
+  const id = pick || ls('firm') || firms[0].id;
+  // Chefs starten auf der Übersicht; vor useFirm festlegen, damit das Ladebild gleich auf die richtige Seite wartet
+  if (!loadFirms.done) { loadFirms.done = true; if ((firms.find(f => f.id === id) || firms[0]).me.role === 'chef') { tab = 'uebersicht'; ueData.key = ''; } }
+  useFirm(id);
   if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
 }
 
+// Erste Daten, auf die das Ladebild wartet (höchstens 8 s, dann wird trotzdem gezeichnet)
+let warte = new Set(), warteBis = 0;
 function useFirm(id) {
   stop(); closeSheet();
   firm = firms.find(f => f.id === id) || firms[0];
+  warte = new Set(['firm', 'stamps', 'abs', ...(chef() ? ['team', 'teamStamps'] : [])]);
+  warteBis = Date.now() + 8000; setTimeout(render, 8000);
   ls('firm', firm.id);
   const F = db.collection('firms').doc(firm.id);
   // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
-  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null, pausePauschal: 0 }, s.data()); render(); syncHallen(); } }, fail));
-  subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
+  subs.push(F.onSnapshot(s => { warte.delete('firm'); if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null, pausePauschal: 0 }, s.data()); render(); syncHallen(); } }, fail));
+  subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { warte.delete('stamps'); stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
   subs.push(F.collection('members').doc(me.uid).onSnapshot(s => {
     if (!s.exists) return;
     const role = firm.me.role;
@@ -193,14 +199,15 @@ function useFirm(id) {
     render();
   }, fail));
   const A = F.collection('absences');
-  subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
+  subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { warte.delete('abs'); absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
     subs.push(F.collection('members').onSnapshot(s => {
       // left = Konto gelöscht: nicht mehr im Team, Zeiten aber weiter in der Abrechnung
+      warte.delete('team');
       const all = s.docs.map(d => ({ uid: d.id, ...d.data() }));
       team = all.filter(m => !m.left); former = all.filter(m => m.left); render();
     }, fail));
-    subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 8 * 864e5)).onSnapshot(s => { teamStamps = s.docs.map(toStamp); render(); }, fail));
+    subs.push(F.collection('stamps').where('at', '>=', fromMs(Date.now() - 8 * 864e5)).onSnapshot(s => { warte.delete('teamStamps'); teamStamps = s.docs.map(toStamp); render(); }, fail));
     subs.push(F.collection('stamps').where('editedAt', '>=', fromMs(Date.now() - 7 * 864e5)).onSnapshot(s => { changes = s.docs.map(toStamp); render(); }, fail));
   }
   if ((tab === 'team' || tab === 'uebersicht') && !chef()) tab = 'stempeln';
@@ -292,6 +299,11 @@ function setTab(tb) {
 }
 function render() {
   if (!firm) return;
+  // Solange das Ladebild steht: erst zeichnen, wenn alles da ist (Übersicht samt Statistik)
+  if ($('#app .lader') && Date.now() < warteBis && firm.me.privacyAt) {
+    if (tab === 'uebersicht') ueLoad(range(ueView.kind, ueView.t));
+    if (warte.size || (tab === 'uebersicht' && !ueData.stamps)) return;
+  }
   const tabs = $('.tabs');
   // Datenschutz-Hinweis einmal pro Firma, vorher kein Stempeln
   if (!firm.me.privacyAt) { tabs.hidden = true; $('#app').innerHTML = privacyHtml(); return; }
@@ -969,7 +981,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '35';
+const APP_VERSION = '36';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
