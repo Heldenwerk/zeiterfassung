@@ -4,7 +4,7 @@
 name: Apps
 on:
   push:
-    branches: [main]
+    branches: [main, store-apps]
     tags: ['app-v*']
     paths: ['app/**', '.github/workflows/apps.yml']
   workflow_dispatch:
