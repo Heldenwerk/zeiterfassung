@@ -168,7 +168,7 @@ async function loadFirms(pick) {
   } catch (e) { return fail(e); }
   const inv = ls('invite');
   if (inv) ls('invite', '');
-  if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; return; }
+  if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; syncHallen(); return; }
   useFirm(pick || ls('firm') || firms[0].id);
   if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
 }
@@ -898,14 +898,14 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
 let stampsReady = false, hallenPerm = null, hallenKey = '';
 const hallenOn = () => ls('hallen') === '1';
 async function syncHallen() {
-  if (!isNative() || !me || !firms.length) return;
+  if (!isNative() || !me) return;   // auch ohne Firma: dann schaltet hallenSync den Wecker ab
   const plugin = nativePlugin('Hallenwecker'), texts = { arrive: t('{p}: Einstempeln?'), leave: t('{p}: Feierabend stempeln?'), channel: t('Erinnerungen') };
   let clockedIn = {};
   try { clockedIn = JSON.parse(ls('hallenIn') || '{}'); } catch {}
@@ -914,8 +914,10 @@ async function syncHallen() {
   if (hallenOn()) {
     const p = (await plugin?.checkPermissions?.().catch(() => null))?.location || null;
     if (p !== hallenPerm) { hallenPerm = p; changed = true; }
+    if (!me) return;   // inzwischen abgemeldet: nicht nach hallenOff wieder einschalten
   }
-  const key = JSON.stringify([hallenOn(), hallenPlaces(firms), clockedIn, texts]);
+  // Berechtigung gehört dazu: nach „Immer“ in den Einstellungen müssen die Orte neu angemeldet werden
+  const key = JSON.stringify([hallenOn(), hallenPlaces(firms), clockedIn, texts, hallenPerm]);
   if (key !== hallenKey) {
     hallenKey = key; changed = true;
     try { await hallenSync({ enabled: hallenOn(), firms, clockedIn, texts }, plugin); } catch (e) { hallenKey = ''; console.error(e); }
@@ -939,8 +941,10 @@ async function hallenToggle(on) {
   if (on) try { hallenPerm = (await nativePlugin('Hallenwecker').requestPermissions()).location; } catch { hallenPerm = null; }
   await syncHallen(); render();
 }
+// Abmelden oder Konto löschen: Wecker aus und Einwilligung vergessen, die nächste Person auf dem Handy wird neu gefragt
 function hallenOff() {
-  hallenKey = ''; ls('hallenIn', '');
+  hallenKey = ''; hallenPerm = null;
+  try { ['hallenIn', 'hallen', 'hallenAsked'].forEach(k => localStorage.removeItem('zeit-' + k)); } catch {}
   hallenSync({ enabled: false, firms: [], clockedIn: {}, texts: {} }).catch(() => {});
 }
 function hallenListen() {
@@ -959,7 +963,8 @@ function hallenStatus() {
   if (!hallenPlaces(firms).length) return t('Noch kein Stempelort eingetragen');
   if (!hallenOn()) return t('Aus');
   if (hallenPerm === 'denied') return t('Standort ist blockiert. Erlaube ihn in den Einstellungen deines Handys.');
-  if (hallenPerm === 'whenInUse') return t('Nur wenn die App offen ist (Standort ‚Immer‘ fehlt)');
+  // Geofences brauchen auf Android (ab 10) und iPhone den Standort „Immer“, mit „Beim Verwenden“ kommt gar nichts
+  if (hallenPerm === 'whenInUse') return t('Standort steht nicht auf „Immer“, darum kommt keine Erinnerung. Bitte in den Einstellungen des Handys ändern.');
   return t('An');
 }
 const hallenHtml = () => `<p class="muted small">${t('Die App fragt deinen Standort ab, wenn du stempelst oder etwas nachträgst. Für die Erinnerung an der Halle erkennt dein Handy selbst, ob du an einem Stempelort bist. Gespeichert oder übertragen wird dabei nichts.')}</p>
@@ -996,7 +1001,7 @@ async function deleteAccount() {
       const others = (await db.collection(`firms/${f.id}/members`).get()).docs.filter(d => d.id !== me.uid);
       if (others.some(d => !d.data().left) && !others.some(d => d.data().role === 'chef' && !d.data().left)) return toast(t('Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', { f: f.name }), true);
     }
-    hallenOff(); ls('hallen', ''); ls('hallenAsked', ''); ls('firm', '');
+    hallenOff(); ls('firm', '');
     const b = db.batch();
     // Mitglied nur als ehemalig markieren: Name bleibt für die Abrechnung, E-Mail fliegt raus (firestore.rules erlaubt genau das)
     firms.forEach(f => b.update(db.doc(`firms/${f.id}/members/${me.uid}`), { left: TS(), email: firebase.firestore.FieldValue.delete() }));

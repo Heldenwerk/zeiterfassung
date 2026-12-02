@@ -29,17 +29,21 @@ final class Geo {
         return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
     }
 
-    static void register(Context ctx) {
+    static void register(Context ctx) { register(ctx, null); }
+
+    // done läuft, wenn alles angemeldet ist (oder es nichts anzumelden gab); BootReceiver hält so lange den Prozess wach
+    static void register(Context ctx, Runnable done) {
+        Runnable fin = () -> { if (done != null) done.run(); };
         GeofencingClient client = LocationServices.getGeofencingClient(ctx);
-        client.removeGeofences(intent(ctx)).addOnCompleteListener(done -> add(ctx, client));
+        client.removeGeofences(intent(ctx)).addOnCompleteListener(t -> add(ctx, client, fin));
     }
 
     static void clear(Context ctx) {
         LocationServices.getGeofencingClient(ctx).removeGeofences(intent(ctx));
     }
 
-    private static void add(Context ctx, GeofencingClient client) {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+    private static void add(Context ctx, GeofencingClient client, Runnable fin) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { fin.run(); return; }
         JSONArray places = new Store(ctx).places();
         List<Geofence> list = new ArrayList<>();
         for (int i = 0; i < places.length() && list.size() < MAX; i++) {
@@ -52,13 +56,17 @@ final class Geo {
                 .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER | Geofence.GEOFENCE_TRANSITION_EXIT)
                 .build());
         }
-        if (list.isEmpty()) return;
+        if (list.isEmpty()) { fin.run(); return; }
         // kein Auslösen beim Anmelden selbst: wer schon in der Halle steht, bekommt nicht bei jedem Sync eine Meldung
         GeofencingRequest req = new GeofencingRequest.Builder().setInitialTrigger(0).addGeofences(list).build();
         try {
-            client.addGeofences(req, intent(ctx)).addOnFailureListener(e -> Log.w(TAG, "Geofences nicht angemeldet", e));
+            client.addGeofences(req, intent(ctx)).addOnCompleteListener(t -> {
+                if (!t.isSuccessful()) Log.w(TAG, "Geofences nicht angemeldet", t.getException());
+                fin.run();
+            });
         } catch (SecurityException e) {
             Log.w(TAG, "Keine Standort-Berechtigung", e);
+            fin.run();
         }
     }
 }

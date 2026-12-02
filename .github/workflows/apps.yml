@@ -57,6 +57,7 @@ jobs:
       - name: Bauen (Simulator, ohne Signatur)
         if: env.RELEASE != 'true'
         run: |
+          set -o pipefail
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*Hallenwecker|BUILD (SUCCEEDED|FAILED)"
         working-directory: app/ios/App
       - name: Archivieren, signieren und nach TestFlight hochladen
