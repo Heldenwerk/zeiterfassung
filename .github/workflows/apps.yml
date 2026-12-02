@@ -20,3 +20,11 @@ jobs:
       - name: Tests Hallenwecker
         run: chmod +x gradlew && ./gradlew --no-daemon :hallenwecker:testDebugUnitTest assembleDebug
         working-directory: app/android
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests Hallenwecker
+        run: swiftc -o "$RUNNER_TEMP/throttle" plugins/hallenwecker/ios/Sources/HallenweckerPlugin/Throttle.swift plugins/hallenwecker/ios/Tests/ThrottleCheck/main.swift && "$RUNNER_TEMP/throttle"
+        working-directory: app
