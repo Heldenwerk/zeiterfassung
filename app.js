@@ -24,6 +24,7 @@ let tab = 'stempeln', view = { kind: 'tag', t: Date.now() }, busy = false, subs 
 document.addEventListener('gesturestart', e => e.preventDefault());
 function boot() {
   applyLang();
+  if (isNative()) document.documentElement.classList.add('native');
   const cfg = window.FIREBASE_CONFIG;
   if (!cfg) { $('#app').innerHTML = `<div class="login"><h1>${t('Zeiterfassung')}</h1><p class="muted">Firebase ist noch nicht verbunden. Die Zugangsdaten gehören in firebase-config.js.</p></div>`; return; }
   // Einladungslink …/?code=ABC123: Code merken (überlebt die Anmeldung), Adresse wieder sauber machen
@@ -368,23 +369,40 @@ function fail(e) { console.error(e); toast(e.code === 'permission-denied' ? t('D
 
 // ---------- Standort ----------
 // Wartet bis zu 8 s auf ein Signal ≤ 50 m und nimmt sonst das beste bis dahin. Ungenaues GPS (> 100 m) meldet sich einmal mit einem Hinweis.
+// In der App über das Handy selbst (Capacitor Geolocation): die Erlaubnis gilt dann dauerhaft, der Browser-Teil der App würde bei jedem Start neu fragen
+const geo = () => isNative() ? nativePlugin('Geolocation') : null;
+async function nativeLocAllowed(G) {
+  let p = await G.checkPermissions().catch(() => ({}));
+  if (p.location === 'prompt' || p.location === 'prompt-with-rationale') p = await G.requestPermissions({ permissions: ['location'] }).catch(() => ({}));
+  if (p.location !== 'granted') throw { code: 1 };
+}
 const locate = () => new Promise((ok, no) => {
-  if (!navigator.geolocation) return no({ code: 2 });
-  let best = null, late = false, told = false, done = false;
-  const fin = (fn, v) => { if (done) return; done = true; navigator.geolocation.clearWatch(id); clearTimeout(t1); clearTimeout(t2); fn(v); };
-  const id = navigator.geolocation.watchPosition(p => {
+  const G = geo();
+  if (!G && !navigator.geolocation) return no({ code: 2 });
+  let best = null, late = false, told = false, done = false, id = null, t1 = null, t2 = null;
+  const clear = () => { if (id == null) return; if (G) G.clearWatch({ id }).catch(() => {}); else navigator.geolocation.clearWatch(id); };
+  const fin = (fn, v) => { if (done) return; done = true; clear(); clearTimeout(t1); clearTimeout(t2); fn(v); };
+  const got = p => {
     const l = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
     if (!best || l.acc < best.acc) best = l;
     if (best.acc <= 50 || late) return fin(ok, best);
     if (best.acc > 100 && !told) { told = true; toast(t('GPS noch ungenau (± {a} m), warte kurz …', { a: best.acc })); }
-  }, e => { if (!best) fin(no, e); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-  const t1 = setTimeout(() => { late = true; if (best) fin(ok, best); }, 8000);
-  const t2 = setTimeout(() => fin(best ? ok : no, best || { code: 3 }), 16000);
+  };
+  const bad = e => { if (!best) fin(no, e); };
+  const opts = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
+  if (G) nativeLocAllowed(G).then(() => G.watchPosition(opts, (p, e) => p ? got(p) : bad({ code: 2 }))).then(x => { id = x; if (done) clear(); }, bad);
+  else id = navigator.geolocation.watchPosition(got, bad, opts);
+  t1 = setTimeout(() => { late = true; if (best) fin(ok, best); }, 8000);
+  t2 = setTimeout(() => fin(best ? ok : no, best || { code: 3 }), 16000);
 });
-const locErr = e => e.code === 1
+const locErr = e => e.code === 1 && isNative()
+  ? t('Standort ist nicht erlaubt. iPhone: Einstellungen → Zeiterfassung → Standort → „Beim Verwenden“ oder „Immer“. Android: Einstellungen → Apps → Zeiterfassung → Berechtigungen → Standort.')
+  : e.code === 1
   ? t('Standort ist nicht erlaubt. iPhone: Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites → „Beim Verwenden“. Android: Chrome → Website-Einstellungen → Standort.')
   : t('Standort nicht gefunden. Geh kurz ins Freie oder versuch es gleich nochmal.');
 async function checkLocPermission() {
+  const G = geo();
+  if (G) { const p = await G.checkPermissions().catch(() => ({})); locState = p.location === 'granted' ? 'granted' : p.location === 'denied' ? 'denied' : 'prompt'; return render(); }
   try { const p = await navigator.permissions.query({ name: 'geolocation' }); locState = p.state; p.onchange = () => { locState = p.state; render(); }; }
   catch { locState = ls('locok') ? 'granted' : 'prompt'; }
   render();
@@ -913,7 +931,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '27';
+const APP_VERSION = '28';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.

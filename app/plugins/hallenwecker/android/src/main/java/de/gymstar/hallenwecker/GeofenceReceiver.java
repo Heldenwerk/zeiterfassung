@@ -23,8 +23,8 @@ public class GeofenceReceiver extends BroadcastReceiver {
         GeofencingEvent ev = GeofencingEvent.fromIntent(intent);
         if (ev == null || ev.hasError() || ev.getTriggeringGeofences() == null) return;
         int tr = ev.getGeofenceTransition();
-        String kind = tr == Geofence.GEOFENCE_TRANSITION_ENTER ? "arrive" : tr == Geofence.GEOFENCE_TRANSITION_EXIT ? "leave" : null;
-        if (kind == null) return;
+        String kind = tr == Geofence.GEOFENCE_TRANSITION_DWELL ? "arrive" : tr == Geofence.GEOFENCE_TRANSITION_EXIT ? "leave" : null;
+        if (kind == null || !Throttle.inWindow(kind, Throttle.minuteNow())) return;
         Store store = new Store(ctx);
         for (Geofence g : ev.getTriggeringGeofences()) {
             JSONObject p = store.place(g.getRequestId());

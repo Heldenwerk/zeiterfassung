@@ -152,7 +152,8 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
   .btn.apple { color: #fff; }
   .big.go { box-shadow: 0 12px 32px rgba(36, 161, 72, .3); }
   /* Statusleiste der Home-Bildschirm-App hat immer weiße Schrift (black-translucent), darum dort ein dunkler Streifen */
-  @media (display-mode: standalone) { body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #1c1c1e; z-index: 30; } }
+  /* nur Home-Bildschirm-Version, in der Store-App nicht (dort graues Feld unter der Dynamic Island) */
+  @media (display-mode: standalone) { html:not(.native) body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #1c1c1e; z-index: 30; } }
 }
 
 /* Sprachwahl (Konto und Anmeldung) */

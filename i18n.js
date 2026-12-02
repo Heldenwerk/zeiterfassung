@@ -341,6 +341,7 @@ const T = { ru: {}, uk: {} };
   ['Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', 'Ты единственный начальник в {f}. Сначала назначь начальником кого-то другого.', 'Ти єдиний керівник у {f}. Спершу признач керівником когось іншого.'],
   ['Konto gelöscht', 'Аккаунт удалён', 'Акаунт видалено'],
   ['Datenschutzerklärung', 'Политика конфиденциальности', 'Політика конфіденційності'],
+  ['Standort ist nicht erlaubt. iPhone: Einstellungen → Zeiterfassung → Standort → „Beim Verwenden“ oder „Immer“. Android: Einstellungen → Apps → Zeiterfassung → Berechtigungen → Standort.', 'Доступ к геолокации запрещён. iPhone: Настройки → Zeiterfassung → Геопозиция → «При использовании» или «Всегда». Android: Настройки → Приложения → Zeiterfassung → Разрешения → Местоположение.', 'Доступ до геолокації заборонено. iPhone: Параметри → Zeiterfassung → Геолокація → «Коли використовується» або «Завжди». Android: Налаштування → Застосунки → Zeiterfassung → Дозволи → Місцезнаходження.'],
   // Überall stempeln (Chef gibt frei)
   ['Darf überall stempeln.', 'Может отмечаться везде.', 'Може відмічатися будь-де.'],
   ['Darf Start und Feierabend nur an den Stempelorten stempeln.', 'Может отмечать начало и конец смены только на местах отметки.', 'Може відмічати початок і кінець зміни лише на місцях відмітки.'],

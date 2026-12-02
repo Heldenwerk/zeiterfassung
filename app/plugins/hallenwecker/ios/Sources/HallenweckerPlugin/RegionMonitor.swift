@@ -59,10 +59,14 @@ public final class RegionMonitor: NSObject, CLLocationManagerDelegate, UNUserNot
     func setState(clockedIn: [String: Bool], texts: [String: String]) {
         self.clockedIn = clockedIn
         self.texts = texts
+        // inzwischen eingestempelt: geplante Ankunfts-Erinnerungen dieser Firma streichen
+        let ids = places.filter { clockedIn[$0["firmId"] as? String ?? ""] == true }.compactMap { $0["id"] as? String }.map { "\($0):arrive" }
+        if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
     }
 
     func disable() {
         for r in manager.monitoredRegions { manager.stopMonitoring(for: r) }
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         for k in ["places", "clockedIn", "texts", "last"] { defaults.removeObject(forKey: k) }
     }
 
@@ -139,7 +143,20 @@ public final class RegionMonitor: NSObject, CLLocationManagerDelegate, UNUserNot
     public func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) { handle(region.identifier, kind: "arrive") }
     public func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) { handle(region.identifier, kind: "leave") }
 
+    // iOS kennt kein „Verweilen“: die Ankunfts-Erinnerung kommt mit 3 Minuten Vorlauf und wird gestrichen,
+    // wenn man vorher wieder wegfährt oder einstempelt
+    static let arriveDelay: TimeInterval = 3 * 60
+
     private func handle(_ id: String, kind: String) {
+        if kind == "leave" {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["\(id):arrive"])
+            // nur vorbeigefahren (raus, bevor die Erinnerung kam): Sperre für die Ankunft wieder aufheben
+            var last = defaults.dictionary(forKey: "last") as? [String: Double] ?? [:]
+            if let t = last["\(id):arrive"], Date().timeIntervalSince1970 - t < Self.arriveDelay {
+                last["\(id):arrive"] = nil
+                defaults.set(last, forKey: "last")
+            }
+        }
         guard let p = places.first(where: { ($0["id"] as? String) == id }) else { return }
         let firmId = p["firmId"] as? String ?? ""
         let isIn = clockedIn[firmId] ?? false
@@ -147,6 +164,9 @@ public final class RegionMonitor: NSObject, CLLocationManagerDelegate, UNUserNot
         let key = "\(id):\(kind)"
         var last = defaults.dictionary(forKey: "last") as? [String: Double] ?? [:]
         let now = Date()
+        let delay = kind == "arrive" ? Self.arriveDelay : 0
+        // Zeitfenster gilt für den Moment, in dem die Mitteilung erscheint
+        guard Throttle.inWindow(kind: kind, minuteOfDay: Throttle.minuteOfDay(now.addingTimeInterval(delay))) else { return }
         guard Throttle.shouldNotify(last: last[key].map { Date(timeIntervalSince1970: $0) }, now: now) else { return }
         last[key] = now.timeIntervalSince1970
         defaults.set(last, forKey: "last")
@@ -157,7 +177,8 @@ public final class RegionMonitor: NSObject, CLLocationManagerDelegate, UNUserNot
         content.body = (texts[kind] ?? fallback).replacingOccurrences(of: "{p}", with: p["name"] as? String ?? "")
         content.sound = .default
         content.userInfo = ["firmId": firmId]
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
+        let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false) : nil
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: key, content: content, trigger: trigger))
     }
 
     // MARK: Benachrichtigungen

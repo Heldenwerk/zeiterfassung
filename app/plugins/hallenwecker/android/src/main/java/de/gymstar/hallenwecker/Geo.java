@@ -20,6 +20,7 @@ import org.json.JSONObject;
 final class Geo {
     private static final String TAG = "Hallenwecker";
     private static final int MAX = 100;   // Android-Grenze pro App
+    static final int DWELL_MS = 3 * 60_000;
 
     private Geo() {}
 
@@ -53,7 +54,9 @@ final class Geo {
                 .setRequestId(p.optString("id"))
                 .setCircularRegion(p.optDouble("lat"), p.optDouble("lng"), (float) Math.max(p.optDouble("r", 100), 100))
                 .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER | Geofence.GEOFENCE_TRANSITION_EXIT)
+                // Ankunft erst nach 3 Minuten vor Ort (nicht schon im Auto), Abfahrt sofort
+                .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_DWELL | Geofence.GEOFENCE_TRANSITION_EXIT)
+                .setLoiteringDelay(DWELL_MS)
                 .build());
         }
         if (list.isEmpty()) { fin.run(); return; }
