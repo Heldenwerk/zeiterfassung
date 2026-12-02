@@ -127,6 +127,24 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 10px); z-index: 20; max-width: min(92vw, 520px); padding: 12px 18px; border-radius: 14px; background: var(--toast); color: var(--text); text-align: center; font-size: 15px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); transform: translate(-50%, calc(-100% - env(safe-area-inset-top) - 24px)); visibility: hidden; transition: transform .25s, visibility 0s .25s; }
 /* ausgeblendet ganz über den Rand und unsichtbar, sonst bleibt sie hinter der Dynamic Island stehen */
 #toast.show { transform: translate(-50%, 0); visibility: visible; transition: transform .25s; }
+/* Ladebild: rot fliegt ein, dann blau, beide drehen sich einmal und bleiben stehen */
+.lader { position: fixed; inset: 0; display: grid; place-items: center; }
+.lader svg { width: 240px; height: 240px; overflow: visible; }
+.lader .flug, .lader .dreh { transform-box: view-box; transform-origin: 458px 652px; }
+.lader .r .flug { animation: ld-r .55s cubic-bezier(.34, 1.3, .64, 1) .13s both, ld-ein .2s linear .13s both; }
+.lader .b .flug { animation: ld-b .55s cubic-bezier(.34, 1.3, .64, 1) .43s both, ld-ein .2s linear .43s both; }
+.lader .r .dreh { animation: ld-dreh 1s .87s both; }
+.lader .b .dreh { animation: ld-dreh 1s .97s both; }
+@keyframes ld-ein { from { opacity: 0; } }
+@keyframes ld-r { from { transform: translate(-520px, -260px) rotate(-70deg); } }
+@keyframes ld-b { from { transform: translate(420px, -520px) rotate(70deg); } }
+@keyframes ld-dreh {
+  0% { transform: rotate(0); animation-timing-function: cubic-bezier(.3, 0, .3, 1); }
+  55% { transform: rotate(378deg); animation-timing-function: ease-in-out; }
+  80% { transform: rotate(354deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) { .lader * { animation: none !important; } }
 /* Übersicht: Zahlen-Kacheln */
 .zahlen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
 .zahlen.zahlen3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

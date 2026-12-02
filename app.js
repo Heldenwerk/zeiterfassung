@@ -154,8 +154,9 @@ function logout() { if (confirm(t('Abmelden?'))) auth.signOut(); }
 const myName = () => firm?.me?.name || me.displayName || (me.email || '').split('@')[0] || t('Ohne Namen');
 
 // ---------- Firma laden / beitreten / anlegen ----------
+const LADER = document.getElementById('app').innerHTML;
 async function loadFirms(pick) {
-  $('#app').innerHTML = `<div class="login muted">${t('Lädt …')}</div>`;
+  if (!$('#app .lader')) $('#app').innerHTML = LADER;
   try {
     const u = await db.doc('users/' + me.uid).get();
     if (!u.exists) await db.doc('users/' + me.uid).set({ name: myName() }, { merge: true });
@@ -170,6 +171,7 @@ async function loadFirms(pick) {
   const inv = ls('invite');
   if (inv) ls('invite', '');
   if (!firms.length) { $('#app').innerHTML = `<div class="login">${langPicker()}${joinForm(true, inv)}</div>`; syncHallen(); return; }
+  if (!loadFirms.done) await new Promise(r => setTimeout(r, Math.max(0, 1900 - performance.now())));
   useFirm(pick || ls('firm') || firms[0].id);
   if (!loadFirms.done) { loadFirms.done = true; if (chef()) setTab('uebersicht'); }
   if (inv && !firms.some(f => f.code === inv)) openSheet(joinForm(false, inv));
@@ -967,7 +969,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));

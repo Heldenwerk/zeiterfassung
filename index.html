@@ -13,20 +13,25 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Zeiterfassung">
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=35">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-<script src="firebase-config.js?v=34" defer></script>
-<script src="logic.js?v=34" defer></script>
-<script src="i18n.js?v=34" defer></script>
-<script src="native.js?v=34" defer></script>
-<script src="app.js?v=34" defer></script>
+<script src="firebase-config.js?v=35" defer></script>
+<script src="logic.js?v=35" defer></script>
+<script src="i18n.js?v=35" defer></script>
+<script src="native.js?v=35" defer></script>
+<script src="app.js?v=35" defer></script>
 </head>
 <body>
-<main id="app"></main>
+<main id="app"><div class="lader"><svg viewBox="0 0 1024 1024" role="img" aria-label="Lädt …"><defs>
+<linearGradient id="ld-r" gradientUnits="userSpaceOnUse" x1="223.6" y1="386.8" x2="405" y2="610.6"><stop offset="0" stop-color="#ff6a5c"/><stop offset=".55" stop-color="#e6332a"/><stop offset="1" stop-color="#7d140f"/></linearGradient>
+<linearGradient id="ld-b" gradientUnits="userSpaceOnUse" x1="810.1" y1="305.8" x2="443.6" y2="703.2"><stop offset="0" stop-color="#5cc4ff"/><stop offset=".55" stop-color="#2f9be6"/><stop offset="1" stop-color="#0f4f8f"/></linearGradient>
+<linearGradient id="ld-kante" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".6" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>
+<filter id="ld-schatten" x="-30%" y="-30%" width="160%" height="160%"><feMorphology in="SourceAlpha" operator="dilate" radius="7" result="dick"/><feGaussianBlur in="dick" stdDeviation="3" result="saum"/><feFlood flood-color="#030a16" flood-opacity=".95"/><feComposite in2="saum" operator="in" result="saumF"/><feGaussianBlur in="SourceAlpha" stdDeviation="16" result="weich"/><feOffset in="weich" dx="4" dy="16" result="weichV"/><feFlood flood-color="#000" flood-opacity=".6"/><feComposite in2="weichV" operator="in" result="weichF"/><feMerge><feMergeNode in="weichF"/><feMergeNode in="saumF"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs><g class="r"><g class="flug"><g class="dreh"><path d="M 253.3 413.9 L 469.9 565.8 L 468.5 567.3 L 467.1 568.9 L 465.7 570.4 L 464.4 571.9 L 463 573.5 L 461.7 575 L 460.4 576.5 L 459 578.1 L 457.7 579.6 L 456.4 581.1 L 455.1 582.6 L 453.8 584.1 L 452.6 585.6 L 451.3 587.2 L 450 588.7 L 448.8 590.2 L 447.6 591.7 L 446.3 593.2 L 445.1 594.7 L 443.9 596.1 L 442.7 597.6 L 441.5 599.1 L 440.3 600.6 L 439.2 602.1 L 438 603.6 L 436.9 605 L 435.7 606.5 L 434.6 608 L 433.5 609.4 L 432.4 610.9 L 431.3 612.4 L 430.2 613.8 L 429.1 615.3 L 428 616.7 L 426.9 618.2 L 425.9 619.6 L 424.9 621 L 423.8 622.5 L 422.8 623.9 L 421.8 625.4 L 420.8 626.8 L 419.8 628.2 L 418.8 629.7 L 417.8 631.1 L 416.8 632.5 L 415.9 633.9 L 417.4 631.9 L 416 633.5 L 414.4 635.5 L 412.9 637.5 L 411.4 639.5 L 410.1 641.7 L 408.8 643.8 L 407.5 646 L 406.4 648.2 L 405.3 650.5 Z" fill="url(#ld-r)" filter="url(#ld-schatten)"/><path d="M 253.3 413.9 L 469.9 565.8 L 468.5 567.3 L 467.1 568.9 L 465.7 570.4 L 464.4 571.9 L 463 573.5 L 461.7 575 L 460.4 576.5 L 459 578.1 L 457.7 579.6 L 456.4 581.1 L 455.1 582.6 L 453.8 584.1 L 452.6 585.6 L 451.3 587.2 L 450 588.7 L 448.8 590.2 L 447.6 591.7 L 446.3 593.2 L 445.1 594.7 L 443.9 596.1 L 442.7 597.6 L 441.5 599.1 L 440.3 600.6 L 439.2 602.1 L 438 603.6 L 436.9 605 L 435.7 606.5 L 434.6 608 L 433.5 609.4 L 432.4 610.9 L 431.3 612.4 L 430.2 613.8 L 429.1 615.3 L 428 616.7 L 426.9 618.2 L 425.9 619.6 L 424.9 621 L 423.8 622.5 L 422.8 623.9 L 421.8 625.4 L 420.8 626.8 L 419.8 628.2 L 418.8 629.7 L 417.8 631.1 L 416.8 632.5 L 415.9 633.9 L 417.4 631.9 L 416 633.5 L 414.4 635.5 L 412.9 637.5 L 411.4 639.5 L 410.1 641.7 L 408.8 643.8 L 407.5 646 L 406.4 648.2 L 405.3 650.5 Z" fill="none" stroke="url(#ld-kante)" stroke-width="3.5" stroke-linejoin="round" opacity=".7"/></g></g></g><g class="b"><g class="flug"><g class="dreh"><path d="M 810.1 305.8 Q 635.4 610.9 509.5 714.9 A 52 52 0 0 1 432.5 645.1 Q 523.6 509.6 810.1 305.8 Z" fill="url(#ld-b)" filter="url(#ld-schatten)"/><path d="M 810.1 305.8 Q 635.4 610.9 509.5 714.9 A 52 52 0 0 1 432.5 645.1 Q 523.6 509.6 810.1 305.8 Z" fill="none" stroke="url(#ld-kante)" stroke-width="3.5" stroke-linejoin="round" opacity=".7"/></g></g></g></svg></div></main>
 <nav class="tabs" hidden aria-label="Hauptmenü">
   <button data-tab="stempeln" data-label="Stempeln" onclick="setTab('stempeln')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Stempeln</button>
   <button data-tab="zeiten" data-label="Zeiten" onclick="setTab('zeiten')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Zeiten</button>
