@@ -44,7 +44,8 @@ jobs:
         working-directory: app/android
 
   ios:
-    runs-on: macos-latest
+    # Apple-Silicon-Macs sind bei GitHub oft ausgebucht (02.12.2026), Intel-Macs als Ausweich
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Tests Hallenwecker
