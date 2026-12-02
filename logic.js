@@ -4,8 +4,9 @@
 const NAMES = { start: 'Start', pause: 'Pause', weiter: 'Weiter', ende: 'Feierabend' };
 const STALE_MS = 16 * 3600e3;   // länger offen = Feierabend vermutlich vergessen
 
-// Stempel → Schichten [{ start, end, pauses: [{ s, e }], stamps, pause, work, running, unclosed, stale }]
-function shifts(stamps, now = Date.now()) {
+// Stempel → Schichten [{ start, end, pauses: [{ s, e }], stamps, pause, work, running, unclosed, stale, pauschal }]
+// pauschal: feste Pause in Minuten (Firmeneinstellung), wird beim Feierabend abgezogen; eine längere gestempelte Pause zählt stattdessen
+function shifts(stamps, now = Date.now(), pauschal = 0) {
   const list = stamps.filter(s => !s.deleted).sort((a, b) => a.at - b.at);
   const out = [];
   let cur = null;
@@ -31,6 +32,8 @@ function shifts(stamps, now = Date.now()) {
   for (const sh of out) {
     const end = sh.end ?? now;
     sh.pause = sh.pauses.reduce((n, p) => n + Math.max(0, (p.e ?? end) - p.s), 0);   // nie negativ, auch bei schief gehender Handyuhr
+    // laufende Schicht: Uhr zählt die echte Zeit, sonst stünde sie die erste halbe Stunde auf 0
+    if (pauschal > 0 && !sh.running && pauschal * 60e3 > sh.pause) { sh.pause = pauschal * 60e3; sh.pauschal = true; }
     sh.work = Math.max(0, end - sh.start - sh.pause);
     sh.stale = sh.running && now - sh.start > STALE_MS;
   }
@@ -38,8 +41,8 @@ function shifts(stamps, now = Date.now()) {
 }
 
 // Aktueller Zustand: 'aus' | 'arbeit' | 'pause'
-function current(stamps, now = Date.now()) {
-  const sh = shifts(stamps, now), last = sh[sh.length - 1];
+function current(stamps, now = Date.now(), pauschal = 0) {
+  const sh = shifts(stamps, now, pauschal), last = sh[sh.length - 1];
   if (!last || !last.running) return { state: 'aus', shift: null };
   const p = last.pauses[last.pauses.length - 1];
   return { state: p && p.e == null ? 'pause' : 'arbeit', shift: last };

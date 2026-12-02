@@ -342,6 +342,15 @@ const T = { ru: {}, uk: {} };
   ['Konto gelöscht', 'Аккаунт удалён', 'Акаунт видалено'],
   ['Datenschutzerklärung', 'Политика конфиденциальности', 'Політика конфіденційності'],
   ['Standort ist nicht erlaubt. iPhone: Einstellungen → Zeiterfassung → Standort → „Beim Verwenden“ oder „Immer“. Android: Einstellungen → Apps → Zeiterfassung → Berechtigungen → Standort.', 'Доступ к геолокации запрещён. iPhone: Настройки → Zeiterfassung → Геопозиция → «При использовании» или «Всегда». Android: Настройки → Приложения → Zeiterfassung → Разрешения → Местоположение.', 'Доступ до геолокації заборонено. iPhone: Параметри → Zeiterfassung → Геолокація → «Коли використовується» або «Завжди». Android: Налаштування → Застосунки → Zeiterfassung → Дозволи → Місцезнаходження.'],
+  // Pause pauschal und Konto-Kacheln
+  ['Schließen', 'Закрыть', 'Закрити'],
+  ['Pause bei {f}', 'Перерыв в {f}', 'Перерва в {f}'],
+  ['Pause {h} (pauschal)', 'Перерыв {h} (фиксированный)', 'Перерва {h} (фіксована)'],
+  ['Pause gesamt: {h} (pauschal)', 'Перерыв всего: {h} (фиксированный)', 'Перерва загалом: {h} (фіксована)'],
+  ['{m} Minuten Pause werden beim Feierabend abgezogen.', '{m} минут перерыва вычитаются в конце смены.', '{m} хвилин перерви віднімаються в кінці зміни.'],
+  ['Mitarbeiter stempeln nur Start und Feierabend. Pro Tag werden {m} Minuten Pause abgezogen, eine längere gestempelte Pause zählt stattdessen.', 'Сотрудники отмечают только начало и конец смены. За день вычитается {m} минут перерыва, если отмеченный перерыв длиннее, учитывается он.', 'Працівники відмічають лише початок і кінець зміни. За день віднімається {m} хвилин перерви, якщо відмічена перерва довша, враховується вона.'],
+  ['Mitarbeiter stempeln ihre Pausen selbst.', 'Сотрудники сами отмечают перерывы.', 'Працівники самі відмічають перерви.'],
+  ['Standort prüfen, Datenschutz', 'Проверить геолокацию, конфиденциальность', 'Перевірити геолокацію, конфіденційність'],
   // Überall stempeln (Chef gibt frei)
   ['Darf überall stempeln.', 'Может отмечаться везде.', 'Може відмічатися будь-де.'],
   ['Darf Start und Feierabend nur an den Stempelorten stempeln.', 'Может отмечать начало и конец смены только на местах отметки.', 'Може відмічати початок і кінець зміни лише на місцях відмітки.'],

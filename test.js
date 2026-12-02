@@ -88,6 +88,17 @@ assert.deepStrictEqual(q([...ok(1), ...ok(2), st('start', 7, 0, 3, { loc: hl2, p
 // gelöscht → rot, auch wenn sonst alles stimmt
 assert.strictEqual(q([...base, st('pause', 9, 0, 2, { loc: hl2, place: 'Halle', dist: 5, deleted: true, edited: true })], [], { joined: D(1) }).level, 'bad');
 
+// Pause pauschal (z. B. Heldenwerker 30 min): beim Feierabend abgezogen, gestempelte Pause zählt, wenn sie länger ist
+let pz = L.shifts([st('start', 7, 0), st('ende', 16, 0)], T(17), 30);
+assert.strictEqual(L.hm(pz[0].work), '8:30 h'); assert.strictEqual(L.hm(pz[0].pause), '0:30 h'); assert.strictEqual(pz[0].pauschal, true);
+pz = L.shifts([st('start', 7, 0), st('pause', 12, 0), st('weiter', 12, 45), st('ende', 16, 0)], T(17), 30);
+assert.strictEqual(L.hm(pz[0].work), '8:15 h'); assert.strictEqual(L.hm(pz[0].pause), '0:45 h');
+pz = L.shifts([st('start', 7, 0)], T(8), 30);   // läuft noch: Uhr zählt die echte Zeit
+assert.strictEqual(L.hm(pz[0].work), '1:00 h');
+assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 7, 20)], T(17), 30)[0].work), '0:00 h');
+assert.strictEqual(L.hm(L.shifts([st('start', 7, 0), st('ende', 16, 0)], T(17))[0].work), '9:00 h');
+assert.strictEqual(L.current([st('start', 7, 0), st('ende', 16, 0)], T(17), 30).state, 'aus');
+
 // Überall stempeln: Chefs immer, Mitarbeiter nur mit Freigabe
 assert.strictEqual(L.mayStampAnywhere({ role: 'chef' }), true);
 assert.strictEqual(L.mayStampAnywhere({ role: 'team', anywhere: true }), true);

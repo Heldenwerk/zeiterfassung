@@ -180,7 +180,7 @@ function useFirm(id) {
   ls('firm', firm.id);
   const F = db.collection('firms').doc(firm.id);
   // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
-  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null }, s.data()); render(); syncHallen(); } }, fail));
+  subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null, pausePauschal: 0 }, s.data()); render(); syncHallen(); } }, fail));
   subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
   subs.push(F.collection('members').doc(me.uid).onSnapshot(s => {
     if (!s.exists) return;
@@ -205,6 +205,8 @@ function useFirm(id) {
   render();
 }
 const chef = () => firm?.me?.role === 'chef';
+// feste Pause in Minuten (Firmeneinstellung, z. B. Heldenwerker 30), 0 = Pausen werden gestempelt
+const pauschal = () => firm?.pausePauschal || 0;
 
 function toStamp(d) {
   const x = d.data({ serverTimestamps: 'estimate' });
@@ -293,6 +295,7 @@ function render() {
   tabs.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
   tabs.querySelector('[data-tab=team]').hidden = !chef();
   $('#app').innerHTML = tab === 'stempeln' ? stempelnHtml() : tab === 'zeiten' ? zeitenHtml(stamps) : tab === 'team' ? teamHtml() : kontoHtml();
+  if (kontoTeil && !$('#sheet').hidden) kontoOpen(kontoTeil);   // offenes Konto-Fenster aktuell halten
   if ($('#daymap')) drawDayMap(dayMap);
 }
 
@@ -346,11 +349,11 @@ async function drawDayMap({ groups, path: withPath }) {
 function tick() {
   const el = tab === 'stempeln' && $('#timer');
   if (!el) return;
-  const { shift } = current(stamps);
+  const { shift } = current(stamps, Date.now(), pauschal());
   el.textContent = timer(shift ? shift.work : 0);
 }
-function openSheet(html) { $('#sheet .card').innerHTML = html + `<button class="link" onclick="closeSheet()">${t('Abbrechen')}</button>`; $('#sheet').hidden = false; }
-function closeSheet() { $('#sheet').hidden = true; }
+function openSheet(html, close = 'Abbrechen') { kontoTeil = null; $('#sheet .card').innerHTML = html + `<button class="link" onclick="closeSheet()">${t(close)}</button>`; $('#sheet').hidden = false; }
+function closeSheet() { kontoTeil = null; $('#sheet').hidden = true; }
 // action = { label, fn }: Knopf im Hinweis, der Hinweis bleibt dann 10 s stehen
 function toast(msg, bad, action) {
   const el = $('#toast');
@@ -446,15 +449,16 @@ async function undoStamp(id) {
 }
 
 function stempelnHtml() {
-  const { state, shift } = current(stamps), t0 = range('tag', Date.now());
+  const { state, shift } = current(stamps, Date.now(), pauschal()), t0 = range('tag', Date.now());
   const todays = stamps.filter(s => s.at >= t0.from && s.at < t0.to).sort((a, b) => a.at - b.at);
-  const worked = shifts(stamps).filter(s => s.start >= t0.from).reduce((n, s) => n + s.work, 0);
-  const wk = range('woche', Date.now()), week = shifts(stamps).filter(s => s.start >= wk.from && s.start < wk.to).reduce((n, s) => n + s.work, 0);
+  const worked = shifts(stamps, Date.now(), pauschal()).filter(s => s.start >= t0.from).reduce((n, s) => n + s.work, 0);
+  const wk = range('woche', Date.now()), week = shifts(stamps, Date.now(), pauschal()).filter(s => s.start >= wk.from && s.start < wk.to).reduce((n, s) => n + s.work, 0);
   const places = firm.places || [];
   const pause = shift && shift.pauses[shift.pauses.length - 1];
   const sub = state === 'pause' ? t('Pause seit {c}', { c: clock(pause.s) }) : state === 'arbeit' ? t('seit {c} Uhr', { c: clock(shift.start) }) : t('Heute gearbeitet: {h}', { h: hmL(worked) });
   const btns = state === 'aus'
     ? `<button class="big go" onclick="stamp('start')">${nm('start')}</button>`
+    : pauschal() && state === 'arbeit' ? `<button class="big stop" onclick="stamp('ende')">${nm('ende')}</button>`
     : `<div class="row2"><button class="big stop" onclick="stamp('ende')">${nm('ende')}</button>${state === 'pause' ? `<button class="big weiter" onclick="stamp('weiter')">${nm('weiter')}</button>` : `<button class="big pause" onclick="stamp('pause')">${nm('pause')}</button>`}</div>`;
   // Uhr und Knöpfe unten im Daumenbereich, Liste darüber
   return `<div class="stempeln">
@@ -470,6 +474,7 @@ function stempelnHtml() {
         <div id="timer" class="timer" role="timer">${timer(shift ? shift.work : 0)}</div>
         <div class="muted">${sub}</div>
         <div class="muted small week">${t('Diese Woche: {h}', { h: hmL(week) })}</div>
+        ${pauschal() ? `<div class="muted small">${t('{m} Minuten Pause werden beim Feierabend abgezogen.', { m: pauschal() })}</div>` : ''}
       </section>
       ${btns}
       ${places.length && !mayStampAnywhere(firm.me) ? `<p class="hint center">${t('Start und Feierabend nur vor Ort: {p}', { p: places.map(p => esc(p.name)).join(', ') })}</p>` : ''}
@@ -519,7 +524,7 @@ function move(n) { view.t = moveRange(view.kind, view.t, n); render(); }
 function openDay(ms) { view = { kind: 'tag', t: ms }; render(); $('#app').scrollTop = 0; }
 
 function zeitenHtml(list, who) {
-  const r = range(view.kind, view.t), sh = shifts(list).filter(s => s.start >= r.from && s.start < r.to);
+  const r = range(view.kind, view.t), sh = shifts(list, Date.now(), pauschal()).filter(s => s.start >= r.from && s.start < r.to);
   const total = sh.reduce((n, s) => n + s.work, 0);
   const myAbs = absences.filter(a => a.uid === (who ? who.uid : me.uid));
   const ad = absenceDays(myAbs, r.from, r.to), absText = absSummaryL(ad);
@@ -532,7 +537,7 @@ function zeitenHtml(list, who) {
     const pause = sh.reduce((n, s) => n + s.pause, 0);
     dayMap = { groups: mapGroups(raw), path: true };
     body = (ad.length ? `<div class="list">${ad.map(absRow).join('')}</div>` : '')
-      + (raw.length ? `${dayMap.groups.length ? `<div id="daymap" class="daymap" aria-label="${t('Karte mit den Stempelorten des Tages')}"></div>` : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">${t('Pause gesamt: {h}', { h: hmL(pause) })}</p>` : ''}`
+      + (raw.length ? `${dayMap.groups.length ? `<div id="daymap" class="daymap" aria-label="${t('Karte mit den Stempelorten des Tages')}"></div>` : ''}<div class="list">${raw.map(stampRow).join('')}</div>${pause ? `<p class="muted small">${t(sh.some(s => s.pauschal) ? 'Pause gesamt: {h} (pauschal)' : 'Pause gesamt: {h}', { h: hmL(pause) })}</p>` : ''}`
         : ad.length ? '' : rv?.items.some(i => i.kind === 'missing') ? `<div class="list">${missRow(r.from)}</div>` : `<p class="muted center">${t('Keine Stempel an diesem Tag.')}</p>`);
   } else {
     const rows = new Map();
@@ -609,7 +614,7 @@ function dayRow(k, ss, list, lvl) {
   const work = ss.reduce((n, s) => n + s.work, 0), pause = ss.reduce((n, s) => n + s.pause, 0);
   const edited = list.some(x => x.edited && dayStart(x.at) === k), missing = ss.some(s => s.unclosed);
   const times = ss.map(s => `${clock(s.start)}–${s.running ? t('läuft') : s.unclosed ? '?' : clock(s.end)}`).join(', ');
-  return `<button class="item" onclick="openDay(${k})">${lvl ? `<span class="dot lv-${lvl}"></span>` : ''}<span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">${t('Pause {h}', { h: hmL(pause) })}${edited ? ` <span class="tag orange">${t('geändert')}</span>` : ''}${missing ? ` <span class="tag red">${t('Feierabend fehlt')}</span>` : ''}</span></span><b>${hmL(work)}</b></button>`;
+  return `<button class="item" onclick="openDay(${k})">${lvl ? `<span class="dot lv-${lvl}"></span>` : ''}<span class="t">${day(k)}</span><span class="grow">${times}<span class="muted small">${t(ss.some(s => s.pauschal) ? 'Pause {h} (pauschal)' : 'Pause {h}', { h: hmL(pause) })}${edited ? ` <span class="tag orange">${t('geändert')}</span>` : ''}${missing ? ` <span class="tag red">${t('Feierabend fehlt')}</span>` : ''}</span></span><b>${hmL(work)}</b></button>`;
 }
 
 // Bearbeiten: Jede Änderung setzt edited = true und behält die Originalzeit (firestore.rules erzwingt das)
@@ -697,7 +702,7 @@ async function makePdf(people, r, label, fileName) {
     const doc = new jspdf.jsPDF();
     people.forEach((p, i) => {
       if (i) doc.addPage();
-      const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to), total = sh.reduce((n, s) => n + s.work, 0);
+      const sh = shifts(p.list, Date.now(), pauschal()).filter(s => s.start >= r.from && s.start < r.to), total = sh.reduce((n, s) => n + s.work, 0);
       const ad = absenceDays(p.abs, r.from, r.to);
       doc.setFontSize(16); doc.text(`Arbeitszeiten ${p.name}`, 14, 18);
       doc.setFontSize(10); doc.text(`${firm.name} · ${label}`, 14, 25);
@@ -722,7 +727,7 @@ function makeCsv(people, r, label, fileName) {
     const lines = [csvLine(['Name', 'Datum', 'Beginn', 'Ende', 'Pause (Std.)', 'Arbeitszeit (Std.)', 'Abwesenheit', 'Hinweis'])];
     const date = ms => new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
     for (const p of people) {
-      const sh = shifts(p.list).filter(s => s.start >= r.from && s.start < r.to);
+      const sh = shifts(p.list, Date.now(), pauschal()).filter(s => s.start >= r.from && s.start < r.to);
       const rows = sh.map(s => [s.start, [p.name, date(s.start), clock(s.start), s.running || s.unclosed ? '' : clock(s.end), hours(s.pause), hours(s.work), '',
         [fixText(s.stamps), s.unclosed ? 'Feierabend fehlt' : s.running ? 'läuft noch' : ''].filter(Boolean).join(', ')]])
         .concat(absenceDays(p.abs, r.from, r.to).map(a => [a.t, [p.name, date(a.t), '', '', '', '', ABS[a.kind], '']]));
@@ -801,10 +806,10 @@ function teamHtml() {
   const t0 = range('tag', Date.now()).from;
   const w7 = week7();
   const rows = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => {
-    const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine);
+    const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine, Date.now(), pauschal());
     const rv = review(memberStamps(m.uid), absences.filter(a => a.uid === m.uid), w7.from, w7.to, { joined: joinedMs(m), anywhere: mayStampAnywhere(m) });
     const sum = rv.items.length ? reviewSummary(rv.items) : t('alles in Ordnung');
-    const today = shifts(mine).filter(s => s.start >= t0).reduce((n, s) => n + s.work, 0);
+    const today = shifts(mine, Date.now(), pauschal()).filter(s => s.start >= t0).reduce((n, s) => n + s.work, 0);
     const last = mine.filter(s => !s.deleted).sort((a, b) => b.at - a.at)[0];
     const txt = state === 'arbeit' ? t('arbeitet seit {c}', { c: clock(shift.start) }) : state === 'pause' ? t('in Pause') : last?.type === 'ende' && last.at >= t0 ? t('Feierabend {c}', { c: clock(last.at) }) : t('nicht eingestempelt');
     const where = shift ? placeText(shift.stamps[0]) : '';
@@ -931,7 +936,7 @@ async function delPlace(i) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '28';
+const APP_VERSION = '29';
 // ---------- Hallenwecker (nur App) ----------
 // Erinnert ans Stempeln, wenn man an einem Stempelort ankommt oder wegfährt. Das erkennt das Handy selbst (Geofence),
 // die App bekommt dabei keinen Standort und schickt nichts an Firebase. Eingestempelt-Stand pro Firma merkt sich das Gerät.
@@ -1004,23 +1009,49 @@ function hallenStatus() {
 const hallenHtml = () => `<p class="muted small">${t('Die App fragt deinen Standort ab, wenn du stempelst oder etwas nachträgst. Für die Erinnerung an der Halle erkennt dein Handy selbst, ob du an einem Stempelort bist. Gespeichert oder übertragen wird dabei nichts.')}</p>
     <div class="list"><label class="item"><span class="grow"><b>${t('Erinnerung an der Halle')}</b><span class="muted small hallen-status">${hallenStatus()}</span></span><input type="checkbox" role="switch" class="switch" ${hallenOn() ? 'checked' : ''} ${hallenPlaces(firms).length ? '' : 'disabled'} onchange="hallenToggle(this.checked)"></label></div>`;
 
+// Konto: Themen als längliche Kacheln, jede öffnet ein eigenes Fenster
+let kontoTeil = null;
+const ICON = {
+  profil: '<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/>',
+  sprache: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  firma: '<path d="M4 21V5l8-3v19M12 9h8v12M8 8h.01M8 12h.01M8 16h.01M16 13h.01M16 17h.01M3 21h18"/>',
+  standort: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  app: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+const kachel = (k, titel, info) => `<button class="kachel" onclick="kontoOpen('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg><span class="grow"><b>${titel}</b><span class="muted small">${info}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function kontoHtml() {
   return `<h1>${t('Konto')}</h1>
-    <h2>${t('Profil')}</h2>
-    <div class="list"><div class="item"><span class="grow"><b>${esc(myName())}</b><span class="muted small">${esc(me.email || '')}</span></span><button class="btn small" onclick="nameSheet()">${t('Ändern')}</button></div></div>
-    <h2>${t('Sprache')}</h2>
-    ${langPicker()}
-    <h2>${t('Firma')}</h2>
+    <div class="kacheln">
+      ${kachel('profil', t('Profil'), esc(myName()))}
+      ${kachel('sprache', t('Sprache'), LANGS[LANG])}
+      ${kachel('firma', t('Firma'), esc(firm.name) + (chef() ? ' · ' + t('Chef') : ''))}
+      ${kachel('standort', t('Standort und Datenschutz'), isNative() ? t('Erinnerung an der Halle') + ': ' + hallenStatus() : t('Standort prüfen, Datenschutz'))}
+      ${kachel('app', t('App'), t('Version {v}', { v: APP_VERSION }))}
+    </div>`;
+}
+const KONTO = {
+  profil: () => `<h2>${t('Profil')}</h2>
+    <div class="list"><div class="item"><span class="grow"><b>${esc(myName())}</b><span class="muted small">${esc(me.email || '')}</span></span><button class="btn small" onclick="nameSheet()">${t('Ändern')}</button></div></div>`,
+  sprache: () => `<h2>${t('Sprache')}</h2>${langPicker()}`,
+  firma: () => `<h2>${t('Firma')}</h2>
     <div class="list">${firms.map(f => `<button class="item" onclick="useFirm('${f.id}')"><span class="grow"><b>${esc(f.name)}</b><span class="muted small">${t(f.me.role === 'chef' ? 'Chef' : 'Mitarbeiter')}</span></span>${f.id === firm.id ? `<span class="tag green">${t('aktiv')}</span>` : ''}</button>`).join('')}</div>
     <button class="btn" onclick="openSheet(joinForm())">${t('Weitere Firma beitreten oder anlegen')}</button>
-    <h2>${t('Standort und Datenschutz')}</h2>
+    ${chef() ? `<h2>${t('Pause bei {f}', { f: esc(firm.name) })}</h2>
+    <div class="seg seg5" role="group" aria-label="${t('Pause')}">${[0, 15, 30, 45, 60].map(m => `<button class="${pauschal() === m ? 'on' : ''}" aria-pressed="${pauschal() === m}" onclick="setPause(${m})">${m ? m + ' min' : t('Stempeln')}</button>`).join('')}</div>
+    <p class="muted small">${pauschal() ? t('Mitarbeiter stempeln nur Start und Feierabend. Pro Tag werden {m} Minuten Pause abgezogen, eine längere gestempelte Pause zählt stattdessen.', { m: pauschal() }) : t('Mitarbeiter stempeln ihre Pausen selbst.')}</p>` : ''}`,
+  standort: () => `<h2>${t('Standort und Datenschutz')}</h2>
     ${isNative() ? hallenHtml() : `<p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>`}
-    <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText())">${t('Datenschutz')}</button></div>
-    <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>
-    <h2>${t('App')}</h2>
+    <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText(), 'Schließen')">${t('Datenschutz')}</button></div>
+    <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>`,
+  app: () => `<h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
     <button class="link danger" onclick="deleteAccount()">${t('Konto löschen')}</button>
-    <p class="muted small center">${t('Zeiterfassung')} · ${t('Version {v}', { v: APP_VERSION })}</p>`;
+    <p class="muted small center">${t('Zeiterfassung')} · ${t('Version {v}', { v: APP_VERSION })}</p>`,
+};
+function kontoOpen(k) { openSheet(KONTO[k](), 'Schließen'); kontoTeil = k; }
+async function setPause(m) {
+  try { await db.doc('firms/' + firm.id).update({ pausePauschal: m || firebase.firestore.FieldValue.delete() }); firm.pausePauschal = m || undefined; render(); }
+  catch (e) { fail(e); }
 }
 // Anmeldung und Profil löschen, Stempel und Urlaub bleiben bei der Firma (Aufbewahrungspflicht)
 async function deleteAccount() {
