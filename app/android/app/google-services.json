@@ -14,6 +14,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "354701188800-6cuupkckmdmv74kvgpieqgubno4o3n2v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "de.gymstar.zeiterfassung",
+            "certificate_hash": "993b9048fdd92ec82ccd5af56dea63b57e4e1715"
+          }
+        },
+        {
+          "client_id": "354701188800-dcigd2re4idfhe6qu4v5746los1c996j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "de.gymstar.zeiterfassung",
+            "certificate_hash": "991124fcf00dae610dcc492e6d10b48d3613b50b"
+          }
+        },
+        {
           "client_id": "354701188800-s0ajl3f9ioqo0841ai5s5rs52s480j7k.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -37,6 +53,13 @@
             {
               "client_id": "354701188800-ejed7au7ehshhlbco8rrvf5vr7lb04ae.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "354701188800-ehtji6rdp1vsjn6h8f9ep05k9l8c2i5q.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "de.gymstar.zeiterfassung"
+              }
             }
           ]
         }
