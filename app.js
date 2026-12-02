@@ -439,7 +439,7 @@ async function allowLoc() {
 async function testLoc() {
   toast(t('Suche Standort …'));
   try {
-    const l = await locate(), chk = placeCheck(l, firm.places);
+    const l = await locate(), chk = placeCheck(l, myPlaces(firm.places, me.uid));
     toast(t('Standort gefunden (± {a} m)', { a: l.acc }) + (chk ? '. ' + t(chk.ok ? '{p}: {d} entfernt, Stempeln möglich' : '{p}: {d} entfernt, zu weit weg', { p: chk.place.name, d: dist(chk.dist) }) : ''), chk && !chk.ok);
   } catch (e) { toast(locErr(e), true); }
 }
@@ -451,7 +451,7 @@ async function stamp(type) {
   busy = true; document.querySelectorAll('.big').forEach(b => { b.disabled = true; });
   try {
     // Start und Feierabend nur mit Standort, damit der Chef den Ort immer sieht; Stempelorte prüfen nur, wenn welche eingetragen sind
-    const places = firm.places || [], strict = type === 'start' || type === 'ende';
+    const places = myPlaces(firm.places, me.uid), strict = type === 'start' || type === 'ende';
     let l = null;
     try { l = await locate(); } catch (e) { if (strict) throw new Error(locErr(e)); }
     const chk = l && placeCheck(l, places);
@@ -474,7 +474,7 @@ function stempelnHtml() {
   const todays = stamps.filter(s => s.at >= t0.from && s.at < t0.to).sort((a, b) => a.at - b.at);
   const worked = shifts(stamps, Date.now(), pauschal()).filter(s => s.start >= t0.from).reduce((n, s) => n + s.work, 0);
   const wk = range('woche', Date.now()), week = shifts(stamps, Date.now(), pauschal()).filter(s => s.start >= wk.from && s.start < wk.to).reduce((n, s) => n + s.work, 0);
-  const places = firm.places || [];
+  const places = myPlaces(firm.places, me.uid);
   const pause = shift && shift.pauses[shift.pauses.length - 1];
   const sub = state === 'pause' ? t('Pause seit {c}', { c: clock(pause.s) }) : state === 'arbeit' ? t('seit {c} Uhr', { c: clock(shift.start) }) : t('Heute gearbeitet: {h}', { h: hmL(worked) });
   const btns = state === 'aus'
@@ -572,7 +572,7 @@ function zeitenHtml(list, who) {
   }
   const admin = who && who.uid !== me.uid ? `<h2>${t('Mitarbeiter')}</h2>
     <p class="muted small">${who.privacyAt ? t('Datenschutz-Hinweis bestätigt am {d} Uhr.', { d: dateTime(who.privacyAt) }) : t('Datenschutz-Hinweis noch nicht bestätigt.')}</p>
-    ${who.role === 'chef' ? '' : `<p class="muted small">${t(who.anywhere ? 'Darf überall stempeln.' : 'Darf Start und Feierabend nur an den Stempelorten stempeln.')}</p>
+    ${who.role === 'chef' ? '' : `<p class="muted small">${t(who.anywhere ? 'Darf überall stempeln.' : 'Darf Start und Feierabend nur an den Stempelorten stempeln.')}${!who.anywhere && (firm.places || []).length > 1 ? ' ' + t('Stempelorte: {p}', { p: myPlaces(firm.places, who.uid).map(p => esc(p.name)).join(', ') }) : ''}</p>
     <button class="btn" onclick="toggleAnywhere()">${t(who.anywhere ? 'Nur noch an Stempelorten stempeln' : 'Überall stempeln erlauben')}</button>`}
     <button class="btn" onclick="toggleChef()">${who.role === 'chef' ? t('Chef-Rechte entfernen') : t('Zum Chef machen')}</button>
     <button class="btn danger" onclick="removeMember()">${t('Aus der Firma entfernen')}</button>` : '';
@@ -860,7 +860,6 @@ function teamHtml() {
   const t0 = range('tag', Date.now()).from;
   const w7 = week7();
   const tr = teamRows();
-  const places = (firm.places || []).map((p, i) => `<div class="item"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">${t('Radius {r} m', { r: p.r })} · <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('Karte')}</a></span></span><button class="x" onclick="delPlace(${i})" aria-label="${t('{p} entfernen', { p: esc(p.name) })}">✕</button></div>`).join('');
   // Teamkarte: alle Stempel von heute, Etikett mit Vorname
   const first = uid => (team.find(x => x.uid === uid)?.name || '?').split(' ')[0];
   const todayLoc = teamStamps.filter(s => s.at >= t0 && s.loc && !s.deleted).map(s => ({ ...s, who: first(s.uid) }));
@@ -880,10 +879,7 @@ function teamHtml() {
     </div>
     <h2>${t('Einladen')}</h2>
     <div class="box"><div class="code">${esc(firm.code)}</div><p class="muted small center">${t('Teile den Link per WhatsApp. Wer ihn öffnet, hat den Code schon eingetragen.')}</p>
-      <div class="row2"><button class="btn" onclick="inviteSheet()">${t('Link teilen')}</button><button class="btn" onclick="rotateCode()">${t('Neuer Code')}</button></div></div>
-    <h2>${t('Stempelorte')}</h2>
-    ${places ? `<div class="list">${places}</div>` : `<p class="muted">${t('Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.')}</p>`}
-    <button class="btn" onclick="placeSheet()">${t('Stempelort hinzufügen')}</button>`;
+      <div class="row2"><button class="btn" onclick="inviteSheet()">${t('Link teilen')}</button><button class="btn" onclick="rotateCode()">${t('Neuer Code')}</button></div></div>`;
 }
 async function lockMonth() {
   const lk = lockMs(), next = range('monat', lk || range('monat', Date.now()).from - 1);
@@ -971,17 +967,46 @@ async function savePlace() {
   if (!name) return toast(t('Bitte einen Namen eintragen.'), true);
   if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) return toast(t('Koordinaten im Format 50.12345, 6.12345 eintragen.'), true);
   if (!(r >= 30 && r <= 2000)) return toast(t('Radius zwischen 30 und 2000 Metern.'), true);
-  try { await db.doc('firms/' + firm.id).update({ places: [...(firm.places || []), { name, lat: +m[1], lng: +m[2], r }] }); closeSheet(); toast(t('Stempelort gespeichert')); }
+  try { await db.doc('firms/' + firm.id).update({ places: [...(firm.places || []), { name, lat: +m[1], lng: +m[2], r }] }); kontoOpen('standort'); toast(t('Stempelort gespeichert')); }
   catch (e) { fail(e); }
 }
 async function delPlace(i) {
   const p = firm.places[i];
   if (!confirm(t('Stempelort „{p}“ entfernen?', { p: p.name }))) return;
-  try { await db.doc('firms/' + firm.id).update({ places: firm.places.filter((_, j) => j !== i) }); } catch (e) { fail(e); }
+  try { await db.doc('firms/' + firm.id).update({ places: firm.places.filter((_, j) => j !== i) }); kontoOpen('standort'); } catch (e) { fail(e); }
+}
+// Stempelorte (nur Chef, in Konto → Standort). Antippen öffnet den Ort mit der Zuweisung.
+function placesHtml() {
+  const ps = firm.places || [];
+  const wer = p => !p.uids?.length ? t('alle Mitarbeiter') : t('{n} Mitarbeiter', { n: p.uids.filter(u => team.some(m => m.uid === u)).length });
+  return `<h2>${t('Stempelorte')}</h2>
+    ${ps.length ? `<div class="list">${ps.map((p, i) => `<button class="item" onclick="placeOpen(${i})"><span class="grow"><b>${esc(p.name)}</b><span class="muted small">${t('Radius {r} m', { r: p.r })}${ps.length > 1 ? ' · ' + wer(p) : ''}</span></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>`
+      : `<p class="muted small">${t('Noch kein Ort. Solange keiner eingetragen ist, kann überall gestempelt werden.')}</p>`}
+    <button class="btn" onclick="placeSheet()">${t('Stempelort hinzufügen')}</button>`;
+}
+// Ort mit Karte, Entfernen und (ab 2 Orten) „Wer stempelt hier?“; kein Haken = alle
+function placeOpen(i) {
+  const p = firm.places[i], ps = firm.places, staff = team.filter(m => m.role !== 'chef').sort((a, b) => a.name.localeCompare(b.name));
+  openSheet(`<h2>${esc(p.name)}</h2>
+    <p class="muted small">${t('Radius {r} m', { r: p.r })} · <a href="${mapUrl(p)}" target="_blank" rel="noopener">${t('Karte')}</a></p>
+    ${ps.length > 1 ? `<h2>${t('Wer stempelt hier?')}</h2>
+      ${staff.length ? `<div class="list">${staff.map(m => `<label class="item"><span class="grow"><b>${esc(m.name)}</b>${m.anywhere ? `<span class="muted small">${t('Darf überall stempeln.')}</span>` : ''}</span><input type="checkbox" role="switch" class="switch" aria-label="${esc(m.name)}" ${p.uids?.includes(m.uid) ? 'checked' : ''} onchange="placeAssign(${i}, '${m.uid}', this.checked)"></label>`).join('')}</div>` : `<p class="muted small">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}
+      <p class="muted small">${t('Niemand ausgewählt: Alle Mitarbeiter können hier stempeln. Wer keinem Ort zugewiesen ist, kann an allen Orten stempeln.')}</p>` : ''}
+    <button class="btn danger" onclick="delPlace(${i})">${t('Stempelort entfernen')}</button>`, 'Zurück');
+  $('#sheet .card > .link:last-child').onclick = () => kontoOpen('standort');
+}
+async function placeAssign(i, uid, on) {
+  const places = firm.places.map((p, j) => {
+    if (j !== i) return p;
+    const uids = (p.uids || []).filter(u => u !== uid).concat(on ? [uid] : []), q = { ...p, uids };
+    if (!uids.length) delete q.uids;
+    return q;
+  });
+  try { await db.doc('firms/' + firm.id).update({ places }); firm.places = places; } catch (e) { fail(e); placeOpen(i); }
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '36';
+const APP_VERSION = '37';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
@@ -1065,14 +1090,14 @@ async function syncHallen() {
     if (!me) return;   // inzwischen abgemeldet: nicht nach hallenOff wieder einschalten
   }
   // Berechtigung gehört dazu: nach „Immer“ in den Einstellungen müssen die Orte neu angemeldet werden
-  const key = JSON.stringify([hallenOn(), hallenPlaces(firms), clockedIn, texts, hallenPerm]);
+  const key = JSON.stringify([hallenOn(), hallenPlaces(firms, me.uid), clockedIn, texts, hallenPerm]);
   if (key !== hallenKey) {
     hallenKey = key; changed = true;
-    try { await hallenSync({ enabled: hallenOn(), firms, clockedIn, texts }, plugin); } catch (e) { hallenKey = ''; console.error(e); }
+    try { await hallenSync({ enabled: hallenOn(), firms, uid: me.uid, clockedIn, texts }, plugin); } catch (e) { hallenKey = ''; console.error(e); }
   }
   if (changed && tab === 'konto') render();
   // Erklärseite einmal, sobald der Datenschutz-Hinweis bestätigt ist und es Stempelorte gibt
-  if (firm?.me.privacyAt && !ls('hallenAsked') && hallenPlaces(firms).length && $('#sheet').hidden) hallenIntro();
+  if (firm?.me.privacyAt && !ls('hallenAsked') && hallenPlaces(firms, me.uid).length && $('#sheet').hidden) hallenIntro();
 }
 function hallenIntro() {
   ls('hallenAsked', '1');
@@ -1109,7 +1134,7 @@ function hallenTap(id) {
   setTab('stempeln');
 }
 function hallenStatus() {
-  if (!hallenPlaces(firms).length) return t('Noch kein Stempelort eingetragen');
+  if (!hallenPlaces(firms, me.uid).length) return t('Noch kein Stempelort eingetragen');
   if (!hallenOn()) return t('Aus');
   if (hallenPerm === 'denied') return t('Standort ist blockiert. Erlaube ihn in den Einstellungen deines Handys.');
   // Geofences brauchen auf Android (ab 10) und iPhone den Standort „Immer“, mit „Beim Verwenden“ kommt gar nichts
@@ -1117,7 +1142,7 @@ function hallenStatus() {
   return t('An');
 }
 const hallenHtml = () => `<p class="muted small">${t('Die App fragt deinen Standort ab, wenn du stempelst oder etwas nachträgst. Für die Erinnerung an der Halle erkennt dein Handy selbst, ob du an einem Stempelort bist. Gespeichert oder übertragen wird dabei nichts.')}</p>
-    <div class="list"><label class="item"><span class="grow"><b>${t('Erinnerung an der Halle')}</b><span class="muted small hallen-status">${hallenStatus()}</span></span><input type="checkbox" role="switch" class="switch" ${hallenOn() ? 'checked' : ''} ${hallenPlaces(firms).length ? '' : 'disabled'} onchange="hallenToggle(this.checked)"></label></div>`;
+    <div class="list"><label class="item"><span class="grow"><b>${t('Erinnerung an der Halle')}</b><span class="muted small hallen-status">${hallenStatus()}</span></span><input type="checkbox" role="switch" class="switch" ${hallenOn() ? 'checked' : ''} ${hallenPlaces(firms, me.uid).length ? '' : 'disabled'} onchange="hallenToggle(this.checked)"></label></div>`;
 
 // Konto: Themen als längliche Kacheln, jede öffnet ein eigenes Fenster
 let kontoTeil = null;
@@ -1135,7 +1160,7 @@ function kontoHtml() {
       ${kachel('profil', t('Profil'), esc(myName()))}
       ${kachel('sprache', t('Sprache'), LANGS[LANG])}
       ${kachel('firma', t('Firma'), esc(firm.name) + (chef() ? ' · ' + t('Chef') : ''))}
-      ${kachel('standort', t('Standort und Datenschutz'), isNative() ? t('Erinnerung an der Halle') + ': ' + hallenStatus() : t('Standort prüfen, Datenschutz'))}
+      ${kachel('standort', t('Standort und Datenschutz'), (chef() ? t('{n} Stempelorte', { n: (firm.places || []).length }) + ' · ' : '') + (isNative() ? t('Erinnerung an der Halle') + ': ' + hallenStatus() : t('Standort prüfen, Datenschutz')))}
       ${kachel('app', t('App'), t('Version {v}', { v: APP_VERSION }))}
     </div>`;
 }
@@ -1152,7 +1177,8 @@ const KONTO = {
   standort: () => `<h2>${t('Standort und Datenschutz')}</h2>
     ${isNative() ? hallenHtml() : `<p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>`}
     <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText(), 'Schließen')">${t('Datenschutz')}</button></div>
-    <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>`,
+    <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>
+    ${chef() ? placesHtml() : ''}`,
   app: () => `<h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
     <button class="link danger" onclick="deleteAccount()">${t('Konto löschen')}</button>

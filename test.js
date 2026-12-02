@@ -160,6 +160,17 @@ assert.strictEqual(hp[0].r, 100);
 assert.strictEqual(hp[1].r, 150);
 assert.strictEqual(hp[0].firmName, 'Heldenwerker GmbH');
 assert.deepStrictEqual(L.hallenPlaces([]), []);
+// Stempelorte pro Mitarbeiter: ohne Zuweisung für alle, keinem zugewiesen = alle
+const H = { name: 'Halle', lat: 50.1, lng: 6.1, r: 50 }, LA = { name: 'Lager', lat: 50.2, lng: 6.2, r: 80, uids: ['b'] }, BA = { name: 'Baustelle', lat: 50.3, lng: 6.3, r: 80, uids: ['c'] };
+assert.deepStrictEqual(L.myPlaces([H, LA], 'a').map(p => p.name), ['Halle']);
+assert.deepStrictEqual(L.myPlaces([H, LA], 'b').map(p => p.name), ['Halle', 'Lager']);
+assert.deepStrictEqual(L.myPlaces([LA, BA], 'c').map(p => p.name), ['Baustelle']);
+assert.deepStrictEqual(L.myPlaces([LA, BA], 'x').map(p => p.name), ['Lager', 'Baustelle']);
+assert.deepStrictEqual(L.myPlaces(undefined, 'a'), []);
+const hp2 = L.hallenPlaces([{ id: 'f1', name: 'HW', places: [LA, BA] }], 'c');
+assert.strictEqual(hp2.length, 1);
+assert.strictEqual(hp2[0].id, 'f1:1');
+assert.strictEqual(hp2[0].name, 'Baustelle');
 
 // Brücke zum Hallenwecker mit Fake-Plugin, das Aufrufe mitschreibt
 const N = require('./native.js');

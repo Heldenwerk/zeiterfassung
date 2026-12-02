@@ -119,9 +119,19 @@ function placeCheck(loc, places) {
   return best;
 }
 
-// Hallenwecker: alle Stempelorte aller Firmen als Geofences, Radius mindestens 100 m (Systemgrenze für verlässliche Meldungen)
-function hallenPlaces(firms) {
-  return firms.flatMap(f => (f.places || []).map((p, i) => ({ id: f.id + ':' + i, firmId: f.id, firmName: f.name, name: p.name, lat: p.lat, lng: p.lng, r: Math.max(p.r || 0, 100) })));
+// Stempelorte eines Mitarbeiters: Orte ohne Zuweisung (uids) gelten für alle.
+// Ist er keinem Ort zugewiesen, gelten alle Orte, damit niemand aus Versehen überall stempeln kann.
+function myPlaces(places, uid) {
+  const all = places || [], mine = all.filter(p => !p.uids?.length || p.uids.includes(uid));
+  return mine.length ? mine : all;
+}
+
+// Hallenwecker: die eigenen Stempelorte aller Firmen als Geofences, Radius mindestens 100 m (Systemgrenze für verlässliche Meldungen)
+function hallenPlaces(firms, uid) {
+  return firms.flatMap(f => {
+    const mine = myPlaces(f.places, uid);
+    return (f.places || []).flatMap((p, i) => mine.includes(p) ? [{ id: f.id + ':' + i, firmId: f.id, firmName: f.name, name: p.name, lat: p.lat, lng: p.lng, r: Math.max(p.r || 0, 100) }] : []);
+  });
 }
 
 // Urlaub/Krank { kind, from, to (ms, jeweils Tagesanfang), deleted? } → einzelne Arbeitstage Mo–Fr im Bereich [from, to)
@@ -228,4 +238,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, feiertage, feiertag, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, myPlaces, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, feiertage, feiertag, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
