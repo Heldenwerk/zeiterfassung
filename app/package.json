@@ -1,0 +1,19 @@
+{
+  "name": "zeiterfassung-app",
+  "private": true,
+  "description": "App-Hülle (Capacitor) für die Zeiterfassung. Lädt die Live-Seite, eigene Teile: Hallenwecker und Anmeldung.",
+  "scripts": {
+    "sync": "cap sync"
+  },
+  "dependencies": {
+    "@capacitor-firebase/authentication": "8.6.0",
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2",
+    "firebase": "12.19.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "8.6.2"
+  }
+}

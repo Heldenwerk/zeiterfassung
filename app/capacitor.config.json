@@ -1,0 +1,14 @@
+{
+  "appId": "de.gymstar.zeiterfassung",
+  "appName": "Zeiterfassung",
+  "webDir": "www",
+  "backgroundColor": "#0b0b0c",
+  "server": {
+    "url": "https://heldenwerk.github.io/zeiterfassung/",
+    "errorPath": "index.html",
+    "allowNavigation": ["heldenwerk.github.io", "*.firebaseapp.com", "accounts.google.com", "appleid.apple.com"]
+  },
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google.com", "apple.com"] }
+  }
+}

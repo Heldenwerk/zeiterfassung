@@ -1,0 +1,17 @@
+node_modules/
+# Build-Ordner
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+# Schlüssel gehören nie ins Repo (GitHub-Secrets, ~/.googleplay, ~/.appstoreconnect, Key-Tresor)
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+play-upload*.json
+*service-account*.json
