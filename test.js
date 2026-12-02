@@ -100,4 +100,24 @@ assert.strictEqual(hp[1].r, 150);
 assert.strictEqual(hp[0].firmName, 'Heldenwerker GmbH');
 assert.deepStrictEqual(L.hallenPlaces([]), []);
 
-console.log('Alle Tests grün');
+// Brücke zum Hallenwecker mit Fake-Plugin, das Aufrufe mitschreibt
+const N = require('./native.js');
+const fake = () => { const calls = []; const f = n => a => { calls.push([n, a]); return Promise.resolve(); }; return { calls, setPlaces: f('setPlaces'), setState: f('setState'), disable: f('disable') }; };
+const firmsA = [{ id: 'f1', name: 'Heldenwerker GmbH', places: [{ name: 'Halle', lat: 50.1, lng: 6.1, r: 50 }] }];
+const texts = { arrive: '{p}: Einstempeln?', leave: '{p}: Feierabend stempeln?' };
+(async () => {
+  assert.strictEqual(N.isNative(), false);
+  assert.strictEqual(await N.hallenSync({ enabled: true, firms: firmsA, clockedIn: {}, texts }, null), 'off');
+  let p = fake();
+  assert.strictEqual(await N.hallenSync({ enabled: false, firms: firmsA, clockedIn: {}, texts }, p), 'off');
+  assert.deepStrictEqual(p.calls.map(c => c[0]), ['disable']);
+  p = fake();
+  assert.strictEqual(await N.hallenSync({ enabled: true, firms: [{ id: 'f2', name: 'Gymstar' }], clockedIn: {}, texts }, p), 'none');
+  assert.deepStrictEqual(p.calls.map(c => c[0]), ['disable']);
+  p = fake();
+  assert.strictEqual(await N.hallenSync({ enabled: true, firms: firmsA, clockedIn: { f1: true }, texts }, p), 'on');
+  assert.deepStrictEqual(p.calls.map(c => c[0]), ['setPlaces', 'setState']);
+  assert.deepStrictEqual(p.calls[0][1], { places: L.hallenPlaces(firmsA) });
+  assert.deepStrictEqual(p.calls[1][1], { clockedIn: { f1: true }, texts });
+  console.log('Alle Tests grün');
+})().catch(e => { console.error(e); process.exit(1); });
