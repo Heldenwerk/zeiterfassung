@@ -88,6 +88,16 @@ assert.deepStrictEqual(q([...ok(1), ...ok(2), st('start', 7, 0, 3, { loc: hl2, p
 // gelöscht → rot, auch wenn sonst alles stimmt
 assert.strictEqual(q([...base, st('pause', 9, 0, 2, { loc: hl2, place: 'Halle', dist: 5, deleted: true, edited: true })], [], { joined: D(1) }).level, 'bad');
 
+// Überall stempeln: Chefs immer, Mitarbeiter nur mit Freigabe
+assert.strictEqual(L.mayStampAnywhere({ role: 'chef' }), true);
+assert.strictEqual(L.mayStampAnywhere({ role: 'team', anywhere: true }), true);
+assert.strictEqual(L.mayStampAnywhere({ role: 'team' }), false);
+assert.strictEqual(L.mayStampAnywhere(null), false);
+// außerhalb ist für Freigegebene kein Prüfpunkt
+const aus = [st('start', 7, 0, 1, { loc: hl2, place: null, dist: 6100 }), st('ende', 15, 0, 1, { loc: hl2, place: 'Halle', dist: 5 })];
+assert.deepStrictEqual(q(aus, [], { joined: D(1) }).items.filter(i => i.kind === 'outside').length, 1);
+assert.deepStrictEqual(q(aus, [], { joined: D(1), anywhere: true }).items.filter(i => i.kind === 'outside').length, 0);
+
 // Hallenwecker: Orte aller Firmen, Mindestradius 100 m, Firmen ohne Orte fallen weg
 const hp = L.hallenPlaces([
   { id: 'f1', name: 'Heldenwerker GmbH', places: [{ name: 'Halle', lat: 50.1, lng: 6.1, r: 50 }, { name: 'Lager', lat: 50.2, lng: 6.2, r: 150 }] },

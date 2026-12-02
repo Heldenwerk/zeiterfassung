@@ -181,6 +181,13 @@ function useFirm(id) {
   // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
   subs.push(F.onSnapshot(s => { if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null }, s.data()); render(); syncHallen(); } }, fail));
   subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
+  subs.push(F.collection('members').doc(me.uid).onSnapshot(s => {
+    if (!s.exists) return;
+    const role = firm.me.role;
+    firm.me = { ...firm.me, ...s.data() };
+    if (firm.me.role !== role) return useFirm(firm.id);   // Chef-Ansichten an- oder abschalten
+    render();
+  }, fail));
   const A = F.collection('absences');
   subs.push((chef() ? A : A.where('uid', '==', me.uid)).onSnapshot(s => { absences = s.docs.map(toAbs); render(); }, fail));
   if (chef()) {
@@ -405,7 +412,7 @@ async function stamp(type) {
     let l = null;
     try { l = await locate(); } catch (e) { if (strict) throw new Error(locErr(e)); }
     const chk = l && placeCheck(l, places);
-    if (strict && chk && !chk.ok) throw new Error(t('Du bist {d} von {p} entfernt. {s} geht nur vor Ort.', { d: dist(chk.dist), p: chk.place.name, s: nm(type) }) + (l.acc > 100 ? ' ' + t('Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.') : ''));
+    if (strict && chk && !chk.ok && !mayStampAnywhere(firm.me)) throw new Error(t('Du bist {d} von {p} entfernt. {s} geht nur vor Ort.', { d: dist(chk.dist), p: chk.place.name, s: nm(type) }) + (l.acc > 100 ? ' ' + t('Dein GPS ist gerade ungenau, warte kurz und versuch es nochmal.') : ''));
     // at = Serverzeit, damit niemand die Handyuhr verstellen kann (firestore.rules prüft das)
     const ref = await db.collection(`firms/${firm.id}/stamps`).add({ uid: me.uid, type, at: TS(), loc: l, place: chk?.ok ? chk.place.name : null, dist: chk ? chk.dist : null, edited: false });
     if (navigator.vibrate) navigator.vibrate(30);
@@ -446,7 +453,7 @@ function stempelnHtml() {
         <div class="muted small week">${t('Diese Woche: {h}', { h: hmL(week) })}</div>
       </section>
       ${btns}
-      ${places.length ? `<p class="hint center">${t('Start und Feierabend nur vor Ort: {p}', { p: places.map(p => esc(p.name)).join(', ') })}</p>` : ''}
+      ${places.length && !mayStampAnywhere(firm.me) ? `<p class="hint center">${t('Start und Feierabend nur vor Ort: {p}', { p: places.map(p => esc(p.name)).join(', ') })}</p>` : ''}
     </div>
   </div>`;
 }
@@ -498,7 +505,7 @@ function zeitenHtml(list, who) {
   const myAbs = absences.filter(a => a.uid === (who ? who.uid : me.uid));
   const ad = absenceDays(myAbs, r.from, r.to), absText = absSummaryL(ad);
   // Prüfung nur, wenn der Chef einen Mitarbeiter ansieht
-  const rv = who ? review(list, myAbs, r.from, r.to, { joined: who.joined }) : null;
+  const rv = who ? review(list, myAbs, r.from, r.to, { joined: who.joined, anywhere: mayStampAnywhere(who) }) : null;
   const dayLevel = k => rv ? rv.items.filter(i => dayStart(i.t) === k).reduce((m, i) => LEVEL[i.level] > LEVEL[m] ? i.level : m, 'ok') : null;
   let body;
   if (view.kind === 'tag') {
@@ -518,6 +525,8 @@ function zeitenHtml(list, who) {
   }
   const admin = who && who.uid !== me.uid ? `<h2>${t('Mitarbeiter')}</h2>
     <p class="muted small">${who.privacyAt ? t('Datenschutz-Hinweis bestätigt am {d} Uhr.', { d: dateTime(who.privacyAt) }) : t('Datenschutz-Hinweis noch nicht bestätigt.')}</p>
+    ${who.role === 'chef' ? '' : `<p class="muted small">${t(who.anywhere ? 'Darf überall stempeln.' : 'Darf Start und Feierabend nur an den Stempelorten stempeln.')}</p>
+    <button class="btn" onclick="toggleAnywhere()">${t(who.anywhere ? 'Nur noch an Stempelorten stempeln' : 'Überall stempeln erlauben')}</button>`}
     <button class="btn" onclick="toggleChef()">${who.role === 'chef' ? t('Chef-Rechte entfernen') : t('Zum Chef machen')}</button>
     <button class="btn danger" onclick="removeMember()">${t('Aus der Firma entfernen')}</button>` : '';
   return `${who ? `<button class="back" onclick="closeMember()">‹ ${t('Team')}</button><h1>${esc(who.name)}</h1>` : `<h1>${t('Meine Zeiten')}</h1>`}
@@ -774,7 +783,7 @@ function teamHtml() {
   const w7 = week7();
   const rows = team.slice().sort((a, b) => a.name.localeCompare(b.name)).map(m => {
     const mine = teamStamps.filter(s => s.uid === m.uid), { state, shift } = current(mine);
-    const rv = review(memberStamps(m.uid), absences.filter(a => a.uid === m.uid), w7.from, w7.to, { joined: joinedMs(m) });
+    const rv = review(memberStamps(m.uid), absences.filter(a => a.uid === m.uid), w7.from, w7.to, { joined: joinedMs(m), anywhere: mayStampAnywhere(m) });
     const sum = rv.items.length ? reviewSummary(rv.items) : t('alles in Ordnung');
     const today = shifts(mine).filter(s => s.start >= t0).reduce((n, s) => n + s.work, 0);
     const last = mine.filter(s => !s.deleted).sort((a, b) => b.at - a.at)[0];
@@ -825,7 +834,7 @@ async function unlockMonth() {
 }
 function openMember(uid) {
   const m = team.find(x => x.uid === uid);
-  other = { uid, name: m.name, role: m.role, privacyAt: m.privacyAt?.toMillis?.() || null, joined: joinedMs(m), stamps: [], unsub: () => {} };
+  other = { uid, name: m.name, role: m.role, anywhere: m.anywhere === true, privacyAt: m.privacyAt?.toMillis?.() || null, joined: joinedMs(m), stamps: [], unsub: () => {} };
   other.unsub = db.collection(`firms/${firm.id}/stamps`).where('uid', '==', uid).onSnapshot(s => { if (other?.uid === uid) { other.stamps = s.docs.map(toStamp); render(); } }, fail);
   view = { kind: 'woche', t: Date.now() };
   render(); $('#app').scrollTop = 0;
@@ -835,6 +844,11 @@ async function toggleChef() {
   const role = other.role === 'chef' ? 'team' : 'chef';
   if (!confirm(t(role === 'chef' ? '{n} zum Chef machen? Chefs sehen alle Zeiten und können sie ändern.' : '{n} die Chef-Rechte entziehen?', { n: other.name }))) return;
   try { await db.doc(`firms/${firm.id}/members/${other.uid}`).update({ role }); other.role = role; render(); } catch (e) { fail(e); }
+}
+async function toggleAnywhere() {
+  const on = !other.anywhere;
+  if (!confirm(t(on ? '{n} darf dann überall stempeln, auch außerhalb der Stempelorte.' : '{n} darf dann Start und Feierabend nur noch an den Stempelorten stempeln.', { n: other.name }))) return;
+  try { await db.doc(`firms/${firm.id}/members/${other.uid}`).update({ anywhere: on }); other.anywhere = on; render(); } catch (e) { fail(e); }
 }
 async function removeMember() {
   if (!confirm(t('{n} aus der Firma entfernen? Die gestempelten Zeiten bleiben gespeichert.', { n: other.name }))) return;

@@ -123,7 +123,11 @@ const absSummary = ad => Object.keys(ABS).map(k => [k, ad.filter(d => d.kind ===
 // bad (rot): gelöscht oder Arbeitstag Mo–Fr ganz ohne Stempel (Urlaub/Krank, heute und Tage vor dem Beitritt zählen nicht)
 // warn (orange): nachgetragen, geändert, Feierabend fehlt, ohne Standort oder außerhalb des Stempelorts gestempelt
 const LEVEL = { ok: 0, warn: 1, bad: 2 };
-function review(stamps, abs, from, to, { now = Date.now(), joined = 0 } = {}) {
+// Chefs stempeln überall, Mitarbeiter nur mit Freigabe des Chefs (members.anywhere), sonst nur an den Stempelorten
+const mayStampAnywhere = m => !!m && (m.role === 'chef' || m.anywhere === true);
+
+// anywhere: Person darf überall stempeln, dann ist "außerhalb" kein Prüfpunkt
+function review(stamps, abs, from, to, { now = Date.now(), joined = 0, anywhere = false } = {}) {
   const items = [], inR = t => t >= from && t < to;
   for (const s of stamps) {
     // auch ältere Stempel, die im Zeitraum geändert oder gelöscht wurden
@@ -133,7 +137,7 @@ function review(stamps, abs, from, to, { now = Date.now(), joined = 0 } = {}) {
     else {
       if (s.edited) items.push({ t: s.at, level: 'warn', kind: 'edited', s });
       if (!s.loc) items.push({ t: s.at, level: 'warn', kind: 'noloc', s });
-      else if (s.dist != null && !s.place) items.push({ t: s.at, level: 'warn', kind: 'outside', s });
+      else if (!anywhere && s.dist != null && !s.place) items.push({ t: s.at, level: 'warn', kind: 'outside', s });
     }
   }
   for (const sh of shifts(stamps, now)) if (inR(sh.start) && (sh.unclosed || sh.stale)) items.push({ t: sh.start, level: 'warn', kind: 'unclosed' });
@@ -159,4 +163,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, hallenPlaces, mayStampAnywhere, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };

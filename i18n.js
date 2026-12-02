@@ -341,6 +341,13 @@ const T = { ru: {}, uk: {} };
   ['Du bist der einzige Chef von {f}. Mach vorher jemand anderen zum Chef.', 'Ты единственный начальник в {f}. Сначала назначь начальником кого-то другого.', 'Ти єдиний керівник у {f}. Спершу признач керівником когось іншого.'],
   ['Konto gelöscht', 'Аккаунт удалён', 'Акаунт видалено'],
   ['Datenschutzerklärung', 'Политика конфиденциальности', 'Політика конфіденційності'],
+  // Überall stempeln (Chef gibt frei)
+  ['Darf überall stempeln.', 'Может отмечаться везде.', 'Може відмічатися будь-де.'],
+  ['Darf Start und Feierabend nur an den Stempelorten stempeln.', 'Может отмечать начало и конец смены только на местах отметки.', 'Може відмічати початок і кінець зміни лише на місцях відмітки.'],
+  ['Überall stempeln erlauben', 'Разрешить отмечаться везде', 'Дозволити відмічатися будь-де'],
+  ['Nur noch an Stempelorten stempeln', 'Только на местах отметки', 'Лише на місцях відмітки'],
+  ['{n} darf dann überall stempeln, auch außerhalb der Stempelorte.', '{n} сможет отмечаться везде, в том числе вне мест отметки.', '{n} зможе відмічатися будь-де, зокрема поза місцями відмітки.'],
+  ['{n} darf dann Start und Feierabend nur noch an den Stempelorten stempeln.', '{n} сможет отмечать начало и конец смены только на местах отметки.', '{n} зможе відмічати початок і кінець зміни лише на місцях відмітки.'],
   // Hallenwecker (nur App)
   ['Erinnerung an der Halle', 'Напоминание на месте работы', 'Нагадування на місці роботи'],
   ['Die App erinnert dich, wenn du an der Halle ankommst oder wegfährst. Dein Standort wird dafür nicht gespeichert und nicht übertragen.', 'Приложение напомнит тебе, когда ты приезжаешь на место работы или уезжаешь. Твоё местоположение при этом не сохраняется и никуда не передаётся.', 'Застосунок нагадає тобі, коли ти приїжджаєш на місце роботи або їдеш. Твоє місцезнаходження при цьому не зберігається і нікуди не передається.'],
