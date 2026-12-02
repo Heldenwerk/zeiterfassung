@@ -28,3 +28,10 @@ jobs:
       - name: Tests Hallenwecker
         run: swiftc -o "$RUNNER_TEMP/throttle" plugins/hallenwecker/ios/Sources/HallenweckerPlugin/Throttle.swift plugins/hallenwecker/ios/Tests/ThrottleCheck/main.swift && "$RUNNER_TEMP/throttle"
         working-directory: app
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci && npx cap sync ios
+        working-directory: app
+      - name: Bauen (Simulator, ohne Signatur)
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*Hallenwecker|BUILD (SUCCEEDED|FAILED)"
+        working-directory: app/ios/App

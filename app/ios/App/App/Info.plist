@@ -5,7 +5,17 @@
   <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>de</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>de</string>
+		<string>ru</string>
+		<string>uk</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Die App erinnert dich ans Ein- und Ausstempeln, wenn du an einem Stempelort ankommst oder wegfährst. Dein Standort wird dafür nicht gespeichert.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Die App erinnert dich ans Ein- und Ausstempeln, wenn du an einem Stempelort ankommst oder wegfährst. Dein Standort wird dafür nicht gespeichert.</string>
 	<key>CFBundleDisplayName</key>
         <string>Zeiterfassung</string>
 	<key>CFBundleExecutable</key>

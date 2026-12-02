@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "354701188800",
+    "project_id": "heldenwerker-zeiterfassung",
+    "storage_bucket": "heldenwerker-zeiterfassung.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:354701188800:android:8809d7ef2618c80f555725",
+        "android_client_info": {
+          "package_name": "de.gymstar.zeiterfassung"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "354701188800-s0ajl3f9ioqo0841ai5s5rs52s480j7k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "de.gymstar.zeiterfassung",
+            "certificate_hash": "0aee6bfbba48d0cb119317bc0e6ec1bdc5d00ace"
+          }
+        },
+        {
+          "client_id": "354701188800-ejed7au7ehshhlbco8rrvf5vr7lb04ae.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBeQZhcsVMasVHh4zUQ7XBj_cTYHR_YZZw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "354701188800-ejed7au7ehshhlbco8rrvf5vr7lb04ae.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
