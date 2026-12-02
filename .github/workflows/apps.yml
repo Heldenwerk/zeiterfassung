@@ -48,6 +48,13 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      # Apple nimmt nur Builds mit dem iOS-26-SDK an: neuestes installiertes Xcode 26 wählen
+      - name: Xcode 26 wählen
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "Kein Xcode 26 auf diesem Mac"; exit 1; fi
+          sudo xcode-select -s "$XC" && xcodebuild -version
       - name: Tests Hallenwecker
         run: swiftc -o "$RUNNER_TEMP/throttle" plugins/hallenwecker/ios/Sources/HallenweckerPlugin/Throttle.swift plugins/hallenwecker/ios/Tests/ThrottleCheck/main.swift && "$RUNNER_TEMP/throttle"
         working-directory: app
