@@ -145,6 +145,12 @@ summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
   100% { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) { .lader * { animation: none !important; } }
+/* Stempelort: Adresssuche und Karte mit Pin */
+.addr { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.addr input { flex: 1; min-width: 0; margin: 0; }
+.addr .btn { flex: none; min-height: 48px; }
+.pmap { height: 260px; }
+.pmap .leaflet-tile-pane { filter: var(--mapfilter); }
 /* Übersicht: Zahlen-Kacheln */
 .zahlen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
 .zahlen.zahlen3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

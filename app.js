@@ -949,17 +949,64 @@ async function rotateCode() {
   } catch (e) { fail(e); }
 }
 function placeSheet() {
+  pin = null;
   openSheet(`<h2>${t('Stempelort hinzufügen')}</h2>
     <label>${t('Name')}<input id="pname" placeholder="${t('z. B. Halle')}"></label>
-    <label>${t('Koordinaten')}<input id="pcoord" placeholder="50.12345, 6.12345" autocomplete="off"></label>
+    <label>${t('Adresse')}</label>
+    <div class="addr"><input id="paddr" placeholder="${t('z. B. Hauptstraße 1, Montabaur')}" autocomplete="street-address" enterkeyhint="search" onkeydown="if (event.key === 'Enter') findAddr()"><button class="btn small" onclick="findAddr()">${t('Suchen')}</button></div>
     <button class="btn" onclick="hereCoords()">📍 ${t('Meinen Standort übernehmen')}</button>
-    <p class="hint" id="pacc">${t('Am einfachsten: In der Halle stehen und „Meinen Standort übernehmen“ tippen. Oder in Google Maps den Finger auf den Ort halten und die Zahlen kopieren.')}</p>
-    <label>${t('Radius in Metern')}<input id="prad" type="number" value="150" min="30" max="2000" inputmode="numeric"></label>
+    <p class="hint" id="pacc">${t('Adresse eingeben oder in der Halle „Meinen Standort übernehmen“ tippen. Danach den Pin auf der Karte genau an die richtige Stelle schieben.')}</p>
+    <div id="pmap" class="daymap pmap" hidden></div>
+    <label>${t('Radius in Metern')}<input id="prad" type="number" value="150" min="30" max="2000" inputmode="numeric" oninput="if (pin) { pin.circle.setRadius(Math.max(30, +this.value || 0)); pinFit(); }"></label>
+    <label>${t('Koordinaten')}<input id="pcoord" placeholder="50.12345, 6.12345" autocomplete="off" oninput="pinFromInput()"></label>
     <button class="btn primary" onclick="savePlace()">${t('Speichern')}</button>`);
+}
+// Karte im Fenster „Stempelort hinzufügen“: Pin verschieben oder auf die Karte tippen, Kreis zeigt den Radius
+let pin = null;
+const coordText = ll => `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;
+// Karte so zoomen, dass der ganze Radius-Kreis zu sehen ist
+const pinFit = () => pin?.map._loaded && pin.map.fitBounds(pin.circle.getBounds(), { padding: [24, 24] });
+async function setPin(lat, lng, writeInput = true) {
+  if (writeInput) $('#pcoord').value = coordText({ lat, lng });
+  try { await loadLeaflet(); } catch { return; }   // ohne Karte reichen die Koordinaten
+  const el = $('#pmap');
+  if (!el) return;
+  el.hidden = false;
+  if (!pin || pin.el !== el) {
+    const map = L.map(el, { tap: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    const marker = L.marker([lat, lng], { draggable: true, autoPan: true }).addTo(map);
+    const circle = L.circle([lat, lng], { radius: Math.max(30, +$('#prad').value || 150), color: '#0a84ff', weight: 2, fillOpacity: .12 }).addTo(map);
+    const move = ll => { marker.setLatLng(ll); circle.setLatLng(ll); $('#pcoord').value = coordText(ll); };
+    marker.on('drag', e => move(e.target.getLatLng()));
+    map.on('click', e => move(e.latlng));
+    pin = { el, map, marker, circle };
+  }
+  pin.marker.setLatLng([lat, lng]); pin.circle.setLatLng([lat, lng]);
+  pin.map.invalidateSize();
+  pin.map.setView([lat, lng], pin.map._loaded ? pin.map.getZoom() : 17);   // erst eine Ansicht, sonst kennt der Kreis seine Größe nicht
+  pinFit();
+}
+function pinFromInput() {
+  const m = $('#pcoord').value.match(/(-?\d+\.\d+)[,;\s]+(-?\d+\.\d+)/);
+  if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) setPin(+m[1], +m[2], false);
+}
+// Adresse → Koordinaten über OpenStreetMap (Nominatim); übertragen wird nur die eingegebene Adresse
+async function findAddr() {
+  const q = $('#paddr').value.trim();
+  if (!q) return;
+  $('#pacc').textContent = t('Suche Adresse …');
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=' + encodeURIComponent(q));
+    const [hit] = r.ok ? await r.json() : [];
+    if (!hit) { $('#pacc').textContent = t('Adresse nicht gefunden. Mit Ort versuchen, zum Beispiel „Hauptstraße 1, Montabaur“.'); return; }
+    await setPin(+hit.lat, +hit.lon);
+    $('#pacc').textContent = t('Gefunden. Schieb den Pin genau an die richtige Stelle, der Kreis zeigt den Radius.');
+  } catch { $('#pacc').textContent = t('Die Adresssuche geht gerade nicht. Nimm deinen Standort oder trag Koordinaten ein.'); }
 }
 async function hereCoords() {
   $('#pacc').textContent = t('Suche Standort …');
-  try { const l = await locate(); $('#pcoord').value = `${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}`; $('#pacc').textContent = t('Gefunden, Genauigkeit ± {a} m.', { a: l.acc }) + (l.acc > 50 ? ' ' + t('Für einen genaueren Wert kurz warten und nochmal tippen.') : ''); }
+  try { const l = await locate(); await setPin(l.lat, l.lng); $('#pacc').textContent = t('Gefunden, Genauigkeit ± {a} m.', { a: l.acc }) + (l.acc > 50 ? ' ' + t('Für einen genaueren Wert kurz warten und nochmal tippen.') : ''); }
   catch (e) { $('#pacc').textContent = locErr(e); }
 }
 async function savePlace() {
@@ -1006,7 +1053,7 @@ async function placeAssign(i, uid, on) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '37';
+const APP_VERSION = '38';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
