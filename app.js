@@ -189,7 +189,7 @@ function useFirm(id) {
   ls('firm', firm.id);
   const F = db.collection('firms').doc(firm.id);
   // gelöschte Felder (Abschluss ganz aufgehoben) vorher leeren, Object.assign allein ließe sie stehen
-  subs.push(F.onSnapshot(s => { warte.delete('firm'); if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null, pausePauschal: 0 }, s.data()); render(); syncHallen(); } }, fail));
+  subs.push(F.onSnapshot(s => { warte.delete('firm'); if (s.exists) { Object.assign(firm, { lockedUntil: null, lockStart: null, pausePauschal: 0, abrechnung: false }, s.data()); render(); syncHallen(); } }, fail));
   subs.push(F.collection('stamps').where('uid', '==', me.uid).onSnapshot(s => { warte.delete('stamps'); stamps = s.docs.map(toStamp); stampsReady = true; render(); syncHallen(); }, fail));
   subs.push(F.collection('members').doc(me.uid).onSnapshot(s => {
     if (!s.exists) return;
@@ -1053,7 +1053,7 @@ async function placeAssign(i, uid, on) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '38';
+const APP_VERSION = '39';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
@@ -1198,6 +1198,7 @@ const ICON = {
   sprache: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   firma: '<path d="M4 21V5l8-3v19M12 9h8v12M8 8h.01M8 12h.01M8 16h.01M16 13h.01M16 17h.01M3 21h18"/>',
   standort: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  abrechnung: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
   app: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
 const kachel = (k, titel, info) => `<button class="kachel" onclick="kontoOpen('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg><span class="grow"><b>${titel}</b><span class="muted small">${info}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
@@ -1208,6 +1209,7 @@ function kontoHtml() {
       ${kachel('sprache', t('Sprache'), LANGS[LANG])}
       ${kachel('firma', t('Firma'), esc(firm.name) + (chef() ? ' · ' + t('Chef') : ''))}
       ${kachel('standort', t('Standort und Datenschutz'), (chef() ? t('{n} Stempelorte', { n: (firm.places || []).length }) + ' · ' : '') + (isNative() ? t('Erinnerung an der Halle') + ': ' + hallenStatus() : t('Standort prüfen, Datenschutz')))}
+      ${firm.abrechnung ? kachel('abrechnung', t('Abrechnung'), t(chef() ? 'Monatsabschluss am 26., Boni, Überstunden' : 'Stunden, Boni, Überstunden')) : ''}
       ${kachel('app', t('App'), t('Version {v}', { v: APP_VERSION }))}
     </div>`;
 }
@@ -1220,12 +1222,14 @@ const KONTO = {
     <button class="btn" onclick="openSheet(joinForm())">${t('Weitere Firma beitreten oder anlegen')}</button>
     ${chef() ? `<h2>${t('Pause bei {f}', { f: esc(firm.name) })}</h2>
     <div class="seg seg5" role="group" aria-label="${t('Pause')}">${[0, 15, 30, 45, 60].map(m => `<button class="${pauschal() === m ? 'on' : ''}" aria-pressed="${pauschal() === m}" onclick="setPause(${m})">${m ? m + ' min' : t('Stempeln')}</button>`).join('')}</div>
-    <p class="muted small">${pauschal() ? t('Mitarbeiter stempeln nur Start und Feierabend. Pro Tag werden {m} Minuten Pause abgezogen, eine längere gestempelte Pause zählt stattdessen.', { m: pauschal() }) : t('Mitarbeiter stempeln ihre Pausen selbst.')}</p>` : ''}`,
+    <p class="muted small">${pauschal() ? t('Mitarbeiter stempeln nur Start und Feierabend. Pro Tag werden {m} Minuten Pause abgezogen, eine längere gestempelte Pause zählt stattdessen.', { m: pauschal() }) : t('Mitarbeiter stempeln ihre Pausen selbst.')}</p>
+    <label class="item box"><span class="grow"><b>${t('Abrechnung mit Stichtag 26.')}</b><span class="muted small">${t('Stundenlohn, Boni, 603-€-Grenze und Überstundenkonto pro Mitarbeiter. Für Gymstar.')}</span></span><input type="checkbox" role="switch" class="switch" aria-label="${t('Abrechnung mit Stichtag 26.')}" ${firm.abrechnung ? 'checked' : ''} onchange="setAbrechnung(this.checked)"></label>` : ''}`,
   standort: () => `<h2>${t('Standort und Datenschutz')}</h2>
     ${isNative() ? hallenHtml() : `<p class="muted small">${t('Die App fragt deinen Standort nur in dem Moment ab, in dem du stempelst oder etwas nachträgst. Eine Ortung im Hintergrund gibt es nicht.')}</p>`}
     <div class="row2"><button class="btn" onclick="testLoc()">${t('Standort prüfen')}</button><button class="btn" onclick="openSheet('<h2>' + t('Kurz zum Datenschutz') + '</h2>' + privacyText(), 'Schließen')">${t('Datenschutz')}</button></div>
     <a class="link center" href="datenschutz.html?lang=${LANG}" target="_blank" rel="noopener">${t('Datenschutzerklärung')}</a>
     ${chef() ? placesHtml() : ''}`,
+  abrechnung: () => abrListeHtml(),
   app: () => `<h2>${t('App')}</h2>
     <div class="row2"><button class="btn" onclick="location.reload()">${t('App neu laden')}</button><button class="btn danger" onclick="logout()">${t('Abmelden')}</button></div>
     <button class="link danger" onclick="deleteAccount()">${t('Konto löschen')}</button>

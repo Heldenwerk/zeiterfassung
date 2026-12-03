@@ -227,6 +227,42 @@ function teamStats(members, stamps, abs, from, to, { now = Date.now(), pauschal 
   return { rows, total: { work, days, avgPerDay: days ? Math.round(work / days) : 0, urlaub: sum('urlaub'), krank: sum('krank'), over10: sum('over10'), issues: sum('issues') } };
 }
 
+// ---------- Gymstar-Abrechnung (Monatsabschluss am 26.) ----------
+// Zeitraum, der t enthält: 27. des Vormonats bis einschließlich 26.; key = Monat, in dem er endet. n verschiebt um Zeiträume.
+function abrPeriode(t, n = 0) {
+  const d = new Date(t), m = d.getMonth() + (d.getDate() > 26 ? 1 : 0) + n;
+  const to = new Date(d.getFullYear(), m, 27), from = new Date(d.getFullYear(), m - 1, 27);
+  return { key: `${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, '0')}`, from: from.getTime(), to: to.getTime() };
+}
+// Beträge auf 2 Nachkommastellen, ohne Gleitkomma-Ausreißer (1,005 → 1,01)
+const r2 = x => Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100;
+const BONUS = { vertrag: 15, google: 20, pt: 10, kursZiel: 30 };
+// Eine Person, ein Zeitraum. Stunden in Dezimalstunden, Beträge in €. grenze 0 = ohne Entgeltgrenze.
+// Boni werden immer voll ausgewiesen, der Rest bis zur Grenze als Stunden; was nicht reinpasst, geht aufs Überstundenkonto.
+function abrechnung({ lohn = 0, hReg = 0, vertraege = 0, google = 0, pt = 0, kursH = 0, uebVor = 0, grenze = 603 }) {
+  const bonus = { vertraege: r2(vertraege * BONUS.vertrag), google: r2(google * BONUS.google), pt: r2(pt * BONUS.pt), kurs: r2(kursH * Math.max(0, BONUS.kursZiel - lohn)) };
+  bonus.gesamt = r2(bonus.vertraege + bonus.google + bonus.pt + bonus.kurs);
+  hReg = r2(hReg); uebVor = r2(uebVor);
+  const hinweise = [], B = bonus.gesamt;
+  if (!(lohn > 0)) return { bonus, hReg, hVerg: 0, regellohn: 0, gesamt: B, uebVor, uebDelta: 0, uebNeu: uebVor, hinweise: ['ohneLohn'] };
+  let hVerg = hReg;
+  if (grenze > 0) {
+    let hMax = r2(Math.max(0, grenze - B) / lohn);
+    while (hMax > 0 && r2(B + r2(hMax * lohn)) > grenze + 0.03) hMax = r2(hMax - 0.01);   // Toleranz 3 Cent
+    hVerg = Math.min(hMax, r2(hReg + Math.max(0, uebVor)));
+    if (B > grenze) hinweise.push('bonusUeberGrenze');
+  }
+  const regellohn = r2(hVerg * lohn), uebDelta = r2(hReg - hVerg);
+  return { bonus, hReg, hVerg, regellohn, gesamt: r2(regellohn + B), uebVor, uebDelta, uebNeu: r2(uebVor + uebDelta), hinweise };
+}
+
+// Reguläre Stunden aus der App: gestempelte Arbeit (Schichtbeginn im Zeitraum) und Urlaub/Krank (Werktage × Stunden pro Tag)
+function abrStunden(stamps, abs, from, to, tagSoll = 0, pauschal = 0, now = Date.now()) {
+  const app = shifts(stamps, now, pauschal).filter(s => s.start >= from && s.start < to).reduce((n, s) => n + s.work, 0) / 36e5;
+  const ad = absenceDays(abs, from, to), u = ad.filter(d => d.kind === 'urlaub').length, k = ad.filter(d => d.kind === 'krank').length;
+  return { app: r2(app), urlaubTage: u, krankTage: k, urlaub: r2(u * tagSoll), krank: r2(k * tagSoll) };
+}
+
 // Lexware/Excel: Dezimalstunden mit Komma, Felder mit ; oder " in Anführungszeichen
 const hours = ms => (Math.round(ms / 36e3) / 100).toFixed(2).replace('.', ',');
 const csvCell = v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
@@ -238,4 +274,4 @@ const timer = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 
 const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const dist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, myPlaces, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, feiertage, feiertag, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };
+if (typeof module !== 'undefined') module.exports = { abrStunden, abrPeriode, abrechnung, r2, BONUS, NAMES, ABS, shifts, current, dayStart, range, moveRange, kw, meters, placeCheck, mapGroups, myPlaces, hallenPlaces, mayStampAnywhere, todayStatus, teamStats, feiertage, feiertag, absenceDays, absSummary, review, hours, csvLine, hm, timer, dist };

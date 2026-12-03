@@ -79,6 +79,16 @@ service cloud.firestore {
           && request.time < resource.data.at + duration.value(30, 's');
       }
 
+      // Abrechnung (Gymstar): Stammdaten wie Stundenlohn und die Werte pro Zeitraum. Sehen: Chef und die Person selbst, ändern: nur der Chef.
+      match /pay/{u} {
+        allow read: if isChef(f) || (isMember(f) && uid() == u);
+        allow write: if isChef(f);
+        match /monate/{m} {
+          allow read: if isChef(f) || (isMember(f) && uid() == u);
+          allow write: if isChef(f);
+        }
+      }
+
       // Urlaub / Krank: trägt jeder selbst ein (oder der Chef), entfernen nur als Markierung
       match /absences/{a} {
         allow read: if isChef(f) || (isMember(f) && resource.data.uid == uid());

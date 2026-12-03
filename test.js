@@ -177,6 +177,62 @@ const N = require('./native.js');
 const fake = () => { const calls = []; const f = n => a => { calls.push([n, a]); return Promise.resolve(); }; return { calls, setPlaces: f('setPlaces'), setState: f('setState'), disable: f('disable') }; };
 const firmsA = [{ id: 'f1', name: 'Heldenwerker GmbH', places: [{ name: 'Halle', lat: 50.1, lng: 6.1, r: 50 }] }];
 const texts = { arrive: '{p}: Einstempeln?', leave: '{p}: Feierabend stempeln?' };
+// Gymstar-Abrechnung: Zeitraum 27. bis 26., 603-€-Grenze, Überstundenkonto
+{
+  const p = L.abrPeriode(new Date(2026, 10, 26, 12).getTime());
+  assert.strictEqual(p.key, '2026-11');
+  assert.strictEqual(p.from, new Date(2026, 9, 27).getTime());
+  assert.strictEqual(p.to, new Date(2026, 10, 27).getTime());
+  assert.strictEqual(L.abrPeriode(new Date(2026, 10, 27).getTime()).key, '2026-12');
+  assert.strictEqual(L.abrPeriode(new Date(2026, 11, 28).getTime()).key, '2027-01');
+  assert.strictEqual(L.abrPeriode(new Date(2026, 0, 5).getTime()).from, new Date(2025, 11, 27).getTime());
+  assert.strictEqual(L.abrPeriode(Date.now(), -1).to, L.abrPeriode(Date.now()).from);
+
+  // Kurs-Aufschlag auf 30 €/h: 18 € Lohn → 12 €/h, 15 € → 15 €/h, über 30 € nichts
+  assert.strictEqual(L.abrechnung({ lohn: 18, hReg: 0, kursH: 1 }).bonus.kurs, 12);
+  assert.strictEqual(L.abrechnung({ lohn: 15, hReg: 0, kursH: 2 }).bonus.kurs, 30);
+  assert.strictEqual(L.abrechnung({ lohn: 32, hReg: 0, kursH: 2 }).bonus.kurs, 0);
+
+  // 603 €: Boni zuerst, Rest als Stunden, überzählige Stunden aufs Konto
+  let a = L.abrechnung({ lohn: 15, hReg: 40, vertraege: 2, google: 1, pt: 0, kursH: 0, uebVor: 0, grenze: 603 });
+  assert.strictEqual(a.bonus.gesamt, 50);
+  assert.strictEqual(a.hVerg, 36.86);           // 36,87 h ergäbe 603,05 €, über der Toleranz → 0,01 h weniger
+  assert.strictEqual(a.regellohn, 552.9);
+  assert.strictEqual(a.gesamt, 602.9);
+  assert.strictEqual(a.uebDelta, 3.14);
+  assert.strictEqual(a.uebNeu, 3.14);
+  // genau getroffen: 12 € Lohn, 603 € = 50,25 h
+  a = L.abrechnung({ lohn: 12, hReg: 60, uebVor: 0, grenze: 603 });
+  assert.strictEqual(a.hVerg, 50.25); assert.strictEqual(a.gesamt, 603); assert.strictEqual(a.uebNeu, 9.75);
+  // Abfeiern: weniger gearbeitet, Polster aus dem Vormonat füllt auf
+  a = L.abrechnung({ lohn: 15, hReg: 30, uebVor: 5, grenze: 603 });
+  assert.strictEqual(a.hVerg, 35); assert.strictEqual(a.uebDelta, -5); assert.strictEqual(a.uebNeu, 0);
+  a = L.abrechnung({ lohn: 15, hReg: 30, uebVor: 20, grenze: 603 });
+  assert.strictEqual(a.hVerg, 40.2); assert.strictEqual(a.uebNeu, 9.8);
+  // Minusstunden im Vormonat füllen nichts auf, bleiben aber stehen
+  a = L.abrechnung({ lohn: 15, hReg: 10, uebVor: -2, grenze: 603 });
+  assert.strictEqual(a.hVerg, 10); assert.strictEqual(a.uebNeu, -2);
+  // Boni allein über der Grenze: keine Stunden bezahlt, alles aufs Konto, Hinweis
+  a = L.abrechnung({ lohn: 15, hReg: 8, vertraege: 41, grenze: 603 });
+  assert.strictEqual(a.hVerg, 0); assert.strictEqual(a.gesamt, 615); assert.strictEqual(a.uebNeu, 8); assert.ok(a.hinweise.includes('bonusUeberGrenze'));
+  // ohne Grenze: alle regulären Stunden werden bezahlt, Konto bleibt
+  a = L.abrechnung({ lohn: 20, hReg: 100.5, google: 2, uebVor: 4, grenze: 0 });
+  assert.strictEqual(a.regellohn, 2010); assert.strictEqual(a.gesamt, 2050); assert.strictEqual(a.uebNeu, 4);
+  // ohne Stundenlohn keine Rechnung
+  assert.ok(L.abrechnung({ lohn: 0, hReg: 10 }).hinweise.includes('ohneLohn'));
+  // Stunden aus der App: Schichten im Zeitraum, Urlaub/Krank × Stunden pro Tag
+  const P = { from: new Date(2026, 11, 1).getTime(), to: new Date(2026, 11, 8).getTime() };   // Di 1.12. bis Mo 7.12.
+  const z = L.abrStunden([st('start', 8, 0, 1), st('ende', 12, 30, 1), st('start', 8, 0, 9), st('ende', 10, 0, 9)],
+    [{ kind: 'urlaub', from: new Date(2026, 11, 2).getTime(), to: new Date(2026, 11, 3).getTime() }, { kind: 'krank', from: new Date(2026, 11, 4).getTime(), to: new Date(2026, 11, 4).getTime() }],
+    P.from, P.to, 4);
+  assert.deepStrictEqual(z, { app: 4.5, urlaubTage: 2, krankTage: 1, urlaub: 8, krank: 4 });
+  // Ergebnis liegt nie über Grenze + 3 Cent
+  for (let l = 12.5; l < 30; l += 0.37) for (const b of [0, 15, 35, 70]) {
+    const x = L.abrechnung({ lohn: Math.round(l * 100) / 100, hReg: 80, vertraege: b / 15 | 0, grenze: 603 });
+    assert.ok(x.gesamt <= 603.03, 'zu viel bei ' + l);
+  }
+}
+
 (async () => {
   assert.strictEqual(N.isNative(), false);
   assert.strictEqual(await N.hallenSync({ enabled: true, firms: firmsA, clockedIn: {}, texts }, null), 'off');
