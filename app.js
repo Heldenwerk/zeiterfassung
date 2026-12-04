@@ -1053,7 +1053,7 @@ async function placeAssign(i, uid, on) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '39';
+const APP_VERSION = '40';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));

@@ -152,6 +152,7 @@ table.abr { width: 100%; border-collapse: collapse; background: var(--card); bor
 .abr td:last-child { text-align: right; white-space: nowrap; }
 .abr .ab-sum td { font-weight: 700; border-top: 1px solid var(--line); }
 .abr .ab-big td { font-size: 18px; padding-bottom: 12px; }
+.abr .btn.small { display: inline-block; margin-left: 10px; }
 label.item.box { margin-top: 14px; color: var(--text); font-size: inherit; }
 /* Stempelort: Adresssuche und Karte mit Pin */
 .addr { display: flex; gap: 8px; align-items: center; margin: 6px 0; }

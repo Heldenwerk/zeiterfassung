@@ -107,6 +107,7 @@ function abrListeHtml() {
   }).join('') || `<p class="muted item">${t('Noch niemand da. Lade deine Mitarbeiter ein.')}</p>`}</div>
     <p class="muted small">${t('{a} von {b} freigegeben. Stempelzeiten, Urlaub und Krank kommen aus der App. Termine, Kurse, Verträge, Bewertungen und Personal Training trägst du pro Person ein.', { a: frei, b: leute.length })}</p>
     <h2>${t('Für die Buchhaltung')}</h2>
+    <button class="btn primary" onclick="abrLexware()">${t('Für Lexware')}</button>
     <div class="row2"><button class="btn" onclick="abrExport('pdf')">${t('PDF')}</button><button class="btn" onclick="abrExport('csv')">${t('CSV')}</button></div>
     <p class="muted small">${t('Fertige Beträge pro Person zum Abtippen in LexOffice. Die Datei ist immer auf Deutsch.')}</p>`;
 }
@@ -172,6 +173,28 @@ async function abrOeffnen(uid) {
 async function setAbrechnung(on) {
   try { await db.doc('firms/' + firm.id).update({ abrechnung: on || firebase.firestore.FieldValue.delete() }); firm.abrechnung = on; render(); }
   catch (e) { fail(e); }
+}
+
+// Für Lexware Office (dort gibt es keinen Lohn-Import): pro Person die Werte zum Kopieren
+// shortcut: Werte von Hand einfügen; Ausfüll-Lesezeichen, sobald die Lohnmaske von Lexware Office bekannt ist
+function abrLexware() {
+  const d = n => (n || 0).toFixed(2).replace('.', ',');
+  const zeile = (label, wert) => `<tr><td>${label}</td><td><b>${wert}</b> <button class="btn small" onclick="abrKopie(this, '${wert}')">${t('Kopieren')}</button></td></tr>`;
+  const leute = abrLeute().filter(m => abr.pay[m.uid]);
+  openSheet(`<h2>${t('Für Lexware')}</h2>
+    <p class="muted small">${perLabel(abr.per)}. ${t('Auf Kopieren tippen und in Lexware einfügen. Freigegebene Monate ändern sich nicht mehr.')}</p>
+    ${leute.map(m => {
+      const r = abrRechne(m.uid);
+      return `<h2>${esc(m.name)} ${statusTag(abr.mon[m.uid])}</h2><table class="abr">
+        ${zeile(t('Stunden'), d(r.hVerg))}${zeile(t('Stundenlohn in €'), d(r.lohn))}${zeile(t('Prämie (Boni) in €'), d(r.bonus.gesamt))}
+        <tr class="ab-sum"><td>${t('Zur Kontrolle: Gesamt')}</td><td>${euro(r.gesamt)}</td></tr></table>`;
+    }).join('') || `<p class="muted">${t('Noch keine Stammdaten')}</p>`}`, 'Zurück');
+  $('#sheet .card > .link:last-child').onclick = () => kontoOpen('abrechnung');
+}
+async function abrKopie(btn, wert) {
+  const alt = () => { const ta = Object.assign(document.createElement('textarea'), { value: wert }); document.body.append(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; };
+  try { await navigator.clipboard.writeText(wert); } catch { if (!alt()) return prompt(t('Kopieren:'), wert); }
+  btn.textContent = '✓ ' + t('Kopiert'); btn.classList.add('primary');
 }
 
 // Buchhaltung: eine Zeile pro Person mit allen Einzelwerten und fertigen Beträgen
