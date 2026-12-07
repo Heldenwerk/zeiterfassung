@@ -270,6 +270,7 @@ const T = { ru: {}, uk: {} };
   ['Link teilen', 'Поделиться ссылкой', 'Поділитися посиланням'],
   ['Neuer Code', 'Новый код', 'Новий код'],
   ['Stempelorte', 'Места отметки', 'Місця відмітки'],
+  ['Tipp: Am Rechner in Chrome oder Edge rechts in der Adressleiste auf das Installieren-Symbol klicken. Am Mac in Safari auf Ablage und „Zum Dock hinzufügen“. Dann startet die Zeiterfassung wie ein Programm.', 'Совет: на компьютере в Chrome или Edge нажми значок установки справа в адресной строке. На Mac в Safari выбери «Файл» и «Добавить в Dock». Тогда учёт времени запускается как программа.', 'Порада: на комп’ютері в Chrome або Edge натисни значок встановлення праворуч в адресному рядку. На Mac у Safari вибери «Файл» і «Додати до Dock». Тоді облік часу запускається як програма.'],
   ['Für Lexware', 'Для Lexware', 'Для Lexware'],
   ['Auf Kopieren tippen und in Lexware einfügen. Freigegebene Monate ändern sich nicht mehr.', 'Нажми «Копировать» и вставь в Lexware. Утверждённые месяцы больше не меняются.', 'Натисни «Копіювати» і встав у Lexware. Затверджені місяці більше не змінюються.'],
   ['Stunden', 'Часы', 'Години'],

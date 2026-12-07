@@ -74,6 +74,8 @@ function authError(e) {
   if ($('#lerr')) $('#lerr').textContent = msg; else toast(msg, true);
 }
 
+// iPads melden sich als Mac, verraten sich aber über den Touchscreen
+const handy = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 function renderLogin(mode = 'login') {
   renderLogin.mode = mode;
   const neu = mode === 'neu';
@@ -94,7 +96,7 @@ function renderLogin(mode = 'login') {
     <button class="btn primary" onclick="${neu ? 'signup()' : 'login()'}">${neu ? t('Konto anlegen') : t('Anmelden')}</button>
     <button class="link" onclick="renderLogin('${neu ? 'login' : 'neu'}')">${neu ? t('Ich habe schon ein Konto') : t('Neu hier? Konto anlegen')}</button>
     ${neu ? '' : `<button class="link" onclick="resetPw()">${t('Passwort vergessen')}</button>`}
-    ${standalone || isNative() ? '' : `<p class="hint">${t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.')}</p>`}
+    ${standalone || isNative() ? '' : `<p class="hint">${handy() ? t('Tipp: Am iPhone in Safari auf Teilen und „Zum Home-Bildschirm“ tippen. Am Android im Chrome-Menü „App installieren“. Dann startet die Zeiterfassung wie eine App.') : t('Tipp: Am Rechner in Chrome oder Edge rechts in der Adressleiste auf das Installieren-Symbol klicken. Am Mac in Safari auf Ablage und „Zum Dock hinzufügen“. Dann startet die Zeiterfassung wie ein Programm.')}</p>`}
   </div>`;
 }
 // Auge im Passwortfeld: Passwort sichtbar machen und wieder verbergen
@@ -1053,7 +1055,7 @@ async function placeAssign(i, uid, on) {
 }
 
 // ---------- Konto: nach Themen gegliedert ----------
-const APP_VERSION = '40';
+const APP_VERSION = '41';
 // ---------- Übersicht (nur Chef): wer ist heute da, Statistik für Woche oder Monat ----------
 let ueView = { kind: 'monat', t: Date.now() }, ueData = { key: '', stamps: null };
 const ueMembers = () => team.map(m => ({ ...m, joined: joinedMs(m) }));
